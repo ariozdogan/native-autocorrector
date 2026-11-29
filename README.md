@@ -1,0 +1,40 @@
+# textlib
+
+A C++20 Windows library (name is a placeholder) that wraps the Win32 input APIs so a
+system-wide spellcheck/autocorrect tool can capture typed text and edit it.
+
+**Status:** skeleton only. The public header declares the API; the hook and injection are
+not implemented yet.
+
+## v1 scope
+
+- Capture typed text system-wide with a low-level keyboard hook
+- Keep a buffer of the text before the caret
+- Replace a span via backspaces + `SendInput`, then retype what followed
+- Clear the buffer when it can't be trusted (mouse click, focus change, navigation, shortcuts)
+
+Out of scope: spellchecking, ML, UI Automation, TSF.
+
+## Build and test
+
+Requires CMake 3.25+, Visual Studio 2026 or 2022 with the C++ workload (or MinGW-w64 + Ninja), and network access on
+first configure (Catch2 is fetched).
+
+```
+cmake --preset msvc
+cmake --build --preset msvc-debug
+ctest --preset msvc-debug
+```
+
+## Privacy
+
+Typed text is kept in memory only, never logged or saved. See `CLAUDE.md` for details.
+
+## Layout
+
+```
+include/textlib/   public headers (no windows.h)
+src/               implementation (core/ is pure C++, win32/ is the only Win32 code)
+tests/             Catch2 unit tests
+examples/          demos (later)
+```
