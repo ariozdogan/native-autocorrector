@@ -9,8 +9,17 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(Catch2)
 
-add_executable(textlib_tests test_placeholder.cpp)
+add_executable(textlib_tests
+  test_placeholder.cpp
+  test_capture_gate.cpp
+  test_denylist.cpp
+  test_text_buffer.cpp
+  test_utf.cpp)
+target_compile_definitions(textlib_tests PRIVATE
+  TEXTLIB_DEFAULT_DENYLIST_PATH="${PROJECT_SOURCE_DIR}/config/denylist.ini")
 target_link_libraries(textlib_tests PRIVATE textlib::textlib Catch2::Catch2WithMain)
+# Core tests include internal headers such as "core/text_buffer.hpp".
+target_include_directories(textlib_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
 textlib_set_options(textlib_tests)
 
 include(Catch)

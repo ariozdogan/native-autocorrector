@@ -17,8 +17,23 @@ function(textlib_set_options target)
   endif()
 endfunction()
 
+# Embed config/denylist.ini so a build always carries the default denylist.
+set(denylist_file "${CMAKE_CURRENT_SOURCE_DIR}/config/denylist.ini")
+set(generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${denylist_file}")
+file(READ "${denylist_file}" denylist_hex HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "'\\\\x\\1'," denylist_bytes "${denylist_hex}")
+file(CONFIGURE OUTPUT "${generated_dir}/default_denylist.inc"
+     CONTENT "@denylist_bytes@\n" @ONLY)
+
 # Static library. Public headers must never include <windows.h>.
-add_library(textlib STATIC src/textlib.cpp)
+add_library(textlib STATIC
+  src/textlib.cpp
+  src/core/capture_gate.cpp
+  src/core/denylist.cpp
+  src/core/text_buffer.cpp
+  src/core/utf.cpp)
+target_include_directories(textlib PRIVATE "${generated_dir}")
 add_library(textlib::textlib ALIAS textlib)
 target_include_directories(textlib PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)

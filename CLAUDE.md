@@ -64,6 +64,32 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 Mouse click, focus change, navigation keys, shortcuts (Ctrl+/Alt+ combos, except AltGr =
 Ctrl+Alt), IME composition, password field, session lock, overflow past `max_buffer`.
 
+## Buffer versioning
+
+- Pending edits are tied to the buffer version; a version mismatch means `StaleEdit`.
+- `TextBuffer::backspace()` on an empty buffer returns `ErrorCode::BufferEmpty` and does
+  NOT change the version.
+- The layer handling real keystrokes MUST call `TextBuffer::invalidate()` when that
+  backspace fails: the user's key may have changed text the buffer never saw.
+  `invalidate()` bumps the version without touching the contents.
+
+## Process denylist
+
+- `ProcessDenylist` (public, pure C++) matches executable file names ignoring ASCII case
+  only. Shipped defaults live in `config/denylist.ini` and are embedded at build time; the
+  user file holds only `[add]` and `[remove]`.
+- `core::CaptureGate` is the entry point for keystroke input. While the focused process is
+  denied or unknown, the buffer is cleared, input is dropped and edits return `Paused`.
+- The Win32 layer only supplies the process name (`core::ForegroundProcess`). It must check
+  on each keystroke (cached per window), because focus notifications can arrive late, and
+  drop denied keys before translating them.
+- Not yet done (belongs to `Session`): loading and saving the files, thread safety,
+  `start()` failing on an unreadable or invalid configured defaults file, and
+  `deny_process`/`allow_process` saving immediately.
+- Limits: renamed executables slip through; terminals embedded in other apps and
+  browser-based password managers or remote desktops are not detected; Store apps may
+  report `ApplicationFrameHost.exe`.
+
 ## Known limitations (document, don't hide)
 
 UIPI (no input to/from elevated windows), no password detection in browsers/UWP without UIA,

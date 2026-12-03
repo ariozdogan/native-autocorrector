@@ -1,36 +1,21 @@
-// textlib public API (v1, declarations only).
+// textlib public API (v1).
 //
 // RULES: this header must never include <windows.h> or any Win32 header.
-// Nothing here is implemented yet; see CLAUDE.md for the plan.
+// Session is declared but not implemented yet; see CLAUDE.md for the plan.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
+
+#include <textlib/denylist.hpp>
+#include <textlib/status.hpp>
 
 namespace textlib {
-
-// ---------------------------------------------------------------- status ---
-
-enum class ErrorCode {
-  Ok = 0,
-  AlreadyStarted,
-  NotStarted,
-  HookInstallFailed,
-  InvalidEdit,       // span out of range of the buffer
-  StaleEdit,         // buffer changed since the edit was planned
-  Interrupted,       // user typed while the edit was being applied
-  InjectionFailed,   // SendInput rejected (e.g. UIPI, elevated target)
-  Paused,            // capture paused (password field or manual pause)
-};
-
-// Exception-free result type for the library boundary.
-struct Status {
-  ErrorCode code = ErrorCode::Ok;
-  constexpr bool ok() const noexcept { return code == ErrorCode::Ok; }
-};
 
 // ----------------------------------------------------------------- types ---
 
@@ -53,6 +38,7 @@ enum class ResetReason {
   Overflow,
   SessionLock,
   Interrupted,
+  DeniedProcess,  // the focused process is on the denylist
 };
 
 // Receives events on the library's worker thread. Implementations must not
@@ -67,6 +53,7 @@ class Listener {
 };
 
 // Utility conversions at the API edge (UTF-8 <-> UTF-32, UTF-16 <-> UTF-32).
+// Malformed input becomes U+FFFD.
 std::u32string from_utf8(std::string_view s);
 std::string to_utf8(std::u32string_view s);
 std::u32string from_utf16(std::u16string_view s);
@@ -79,6 +66,12 @@ class Session {
   struct Options {
     std::size_t max_buffer = 256;     // code points kept before the caret
     bool skip_password_fields = true; // clear and pause until focus changes
+    // Empty: use the built-in copy of config/denylist.ini. If set but unreadable
+    // or invalid, start() fails.
+    std::filesystem::path denylist_defaults;
+    // The user's additions and removals. A missing file is fine. Empty: changes
+    // are not saved.
+    std::filesystem::path denylist_user;
   };
 
   explicit Session(Options options);
@@ -106,6 +99,11 @@ class Session {
   void clear_buffer(ResetReason reason = ResetReason::Manual);
   void pause();
   void resume();
+
+  // Thread-safe. Changes apply at once and are saved to Options::denylist_user.
+  Status deny_process(std::u32string_view exe);
+  Status allow_process(std::u32string_view exe);
+  std::vector<ProcessDenylist::Entry> denied_processes() const;
 
  private:
   struct Impl;

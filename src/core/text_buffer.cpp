@@ -1,0 +1,60 @@
+#include "text_buffer.hpp"
+
+#include <algorithm>
+
+namespace textlib::core {
+
+TextBuffer::TextBuffer(std::size_t max_size) : storage_(max_size, U'\0') {}
+
+TextBuffer::~TextBuffer() { wipe(0); }
+
+Status TextBuffer::append(std::u32string_view text) {
+  if (text.empty()) return {};
+  if (text.size() > storage_.size() - size_) {
+    clear();
+    return {ErrorCode::Overflow};
+  }
+  std::copy(text.begin(), text.end(), storage_.data() + size_);
+  size_ += text.size();
+  ++version_;
+  return {};
+}
+
+Status TextBuffer::backspace() {
+  if (size_ == 0) return {ErrorCode::BufferEmpty};
+  wipe(--size_);
+  ++version_;
+  return {};
+}
+
+Status TextBuffer::clear() {
+  wipe(0);
+  size_ = 0;
+  ++version_;
+  return {};
+}
+
+void TextBuffer::invalidate() { ++version_; }
+
+Status TextBuffer::check_version(std::uint64_t planned_against) const {
+  if (planned_against != version_) return {ErrorCode::StaleEdit};
+  return {};
+}
+
+std::u32string_view TextBuffer::view() const { return {storage_.data(), size_}; }
+std::size_t TextBuffer::size() const { return size_; }
+bool TextBuffer::empty() const { return size_ == 0; }
+std::size_t TextBuffer::max_size() const { return storage_.size(); }
+std::uint64_t TextBuffer::version() const { return version_; }
+
+std::span<const char32_t> TextBuffer::raw_storage() const {
+  return {storage_.data(), storage_.size()};
+}
+
+void TextBuffer::wipe(std::size_t from) {
+  // Volatile writes so the compiler cannot drop them, even in the destructor.
+  volatile char32_t* p = storage_.data();
+  for (std::size_t i = from; i < storage_.size(); ++i) p[i] = U'\0';
+}
+
+}  // namespace textlib::core
