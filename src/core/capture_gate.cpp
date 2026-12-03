@@ -9,6 +9,7 @@ CaptureGate::CaptureGate(TextBuffer& buffer, const ProcessDenylist& denylist)
 
 std::optional<ResetReason> CaptureGate::focus_changed(
     std::optional<std::u32string> process) {
+  password_pause_ = false;  // lasts until focus moves
   process_ = std::move(process);
   const bool now = is_denied_process();
   if (now && denied_ == true) return std::nullopt;  // already empty
@@ -29,13 +30,36 @@ std::optional<ResetReason> CaptureGate::denylist_changed() {
 
 bool CaptureGate::denied() const { return denied_.value_or(true); }
 
+bool CaptureGate::paused() const { return denied() || password_pause_ || manual_pause_; }
+
+void CaptureGate::password_field_focused() {
+  password_pause_ = true;
+  buffer_.clear();
+}
+
+void CaptureGate::pause() {
+  manual_pause_ = true;
+  buffer_.clear();
+}
+
+void CaptureGate::resume() {
+  if (!manual_pause_) return;
+  manual_pause_ = false;
+  buffer_.clear();
+}
+
+void CaptureGate::reset(ResetReason reason) {
+  if (reason == ResetReason::PasswordField) password_pause_ = true;
+  buffer_.clear();
+}
+
 Status CaptureGate::append(std::u32string_view text) {
-  if (denied()) return {ErrorCode::Paused};
+  if (paused()) return {ErrorCode::Paused};
   return buffer_.append(text);
 }
 
 Status CaptureGate::backspace() {
-  if (denied()) return {ErrorCode::Paused};
+  if (paused()) return {ErrorCode::Paused};
   const Status status = buffer_.backspace();
   // The user's key may have changed text the buffer never saw.
   if (!status.ok()) buffer_.invalidate();
@@ -43,8 +67,22 @@ Status CaptureGate::backspace() {
 }
 
 Status CaptureGate::check_edit(std::uint64_t planned_against) const {
-  if (denied()) return {ErrorCode::Paused};
+  if (paused()) return {ErrorCode::Paused};
   return buffer_.check_version(planned_against);
+}
+
+PlanResult CaptureGate::plan(const Edit& edit) const {
+  if (paused()) {
+    PlanResult result;
+    result.status = {ErrorCode::Paused};
+    return result;
+  }
+  return plan_edit(buffer_, edit);
+}
+
+Status CaptureGate::commit(const EditPlan& plan) {
+  if (paused()) return {ErrorCode::Paused};
+  return commit_plan(buffer_, plan);
 }
 
 bool CaptureGate::is_denied_process() const {

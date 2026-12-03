@@ -137,3 +137,62 @@ TEST_CASE("gate: a failed backspace invalidates the buffer", "[gate]") {
   REQUIRE(f.gate.backspace().code == ErrorCode::BufferEmpty);
   REQUIRE(f.gate.check_edit(planned).code == ErrorCode::StaleEdit);
 }
+
+TEST_CASE("gate: password and manual pause", "[gate][pause]") {
+  Fixture f;
+  f.focus(U"notepad.exe");
+  f.gate.append(U"abc");
+  const auto planned = f.buffer.version();
+
+  SECTION("a password field clears and pauses until focus changes") {
+    f.gate.password_field_focused();
+    REQUIRE(f.gate.paused());
+    REQUIRE_FALSE(f.gate.denied());
+    REQUIRE(f.buffer.empty());
+    REQUIRE(all_zero(f.buffer.raw_storage()));
+    f.focus(U"notepad.exe");
+    REQUIRE_FALSE(f.gate.paused());
+  }
+
+  SECTION("reset(PasswordField) pauses the same way") {
+    f.gate.reset(ResetReason::PasswordField);
+    REQUIRE(f.gate.paused());
+  }
+
+  SECTION("manual pause lasts until resume, across focus changes") {
+    f.gate.pause();
+    REQUIRE(f.buffer.empty());
+    f.focus(U"wordpad.exe");
+    REQUIRE(f.gate.paused());
+    f.gate.resume();
+    REQUIRE_FALSE(f.gate.paused());
+    REQUIRE(f.gate.append(U"x").ok());
+  }
+
+  SECTION("resume lifts neither a password pause nor a denylist block") {
+    f.gate.password_field_focused();
+    f.gate.resume();
+    REQUIRE(f.gate.paused());
+    f.focus(U"cmd.exe");
+    f.gate.resume();
+    REQUIRE(f.gate.paused());
+  }
+
+  SECTION("paused input is not stored and edits return Paused") {
+    f.gate.pause();
+    const auto v = f.buffer.version();
+    REQUIRE(f.gate.append(U"secret").code == ErrorCode::Paused);
+    REQUIRE(f.gate.backspace().code == ErrorCode::Paused);
+    REQUIRE(f.gate.check_edit(v).code == ErrorCode::Paused);
+    REQUIRE(f.gate.plan(textlib::Edit{0, 0, U"x", v}).status.code == ErrorCode::Paused);
+    REQUIRE(f.buffer.version() == v);
+    REQUIRE(all_zero(f.buffer.raw_storage()));
+  }
+
+  SECTION("reset clears the buffer and makes pending edits stale") {
+    f.gate.reset(ResetReason::MouseClick);
+    REQUIRE_FALSE(f.gate.paused());
+    REQUIRE(f.buffer.empty());
+    REQUIRE(f.gate.check_edit(planned).code == ErrorCode::StaleEdit);
+  }
+}

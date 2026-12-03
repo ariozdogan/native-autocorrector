@@ -13,6 +13,9 @@ add_executable(textlib_tests
   test_placeholder.cpp
   test_capture_gate.cpp
   test_denylist.cpp
+  test_edit_planner.cpp
+  test_input_queue.cpp
+  test_keys.cpp
   test_text_buffer.cpp
   test_utf.cpp)
 target_compile_definitions(textlib_tests PRIVATE

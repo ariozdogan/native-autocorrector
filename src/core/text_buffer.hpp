@@ -28,6 +28,11 @@ class TextBuffer {
   // change. Callers handling a real keystroke must then call invalidate().
   Status backspace();
 
+  // Replaces everything from `start` to the end with `text`. InvalidEdit if
+  // `start` is past the end; Overflow (buffer cleared) if the result does not
+  // fit. Replacing nothing with nothing keeps the version.
+  Status replace_from(std::size_t start, std::u32string_view text);
+
   // Empties and zeroes the buffer. Always bumps the version.
   Status clear();
 

@@ -43,7 +43,8 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 ## Threading model
 
 - Hook thread: installs `WH_KEYBOARD_LL` and `WH_MOUSE_LL`, runs a `GetMessage` loop. The
-  callback ONLY pushes an event onto a lock-free SPSC queue and returns. No allocation,
+  callback reads the foreground window handle (`GetForegroundWindow`, nothing else), then
+  ONLY pushes an event onto a lock-free SPSC queue and returns. No allocation,
   translation, logging, buffer access, or `SendInput` inside the callback (the system
   removes slow hooks after `LowLevelHooksTimeout`).
 - Worker thread: drains the queue, translates keys (`ToUnicodeEx` with the foreground
@@ -59,6 +60,17 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 - Replacement text uses `KEYEVENTF_UNICODE` (surrogate pairs = two events); deletion uses
   `VK_BACK`.
 
+## Input policy
+
+- Only the user's own input is captured. Input injected by another program adds no text and
+  resets the buffer (`InjectedInput`); its modifier keys are still tracked. Our own tagged
+  events are ignored. This excludes on-screen keyboards, text expanders and remapped keys.
+- Enter and Tab reset the buffer. Unlisted keys reset (fail closed).
+- A `Text` key that translates to nothing (e.g. a Ctrl+Alt shortcut) must reset.
+- A full event queue discards everything queued and reports `EventsLost`.
+- `core::HookWatchdog` detects silently removed hooks (heuristic); reinstalling resets the
+  buffer, resyncs modifiers and counts as the last hook event.
+
 ## Buffer reset triggers
 
 Mouse click, focus change, navigation keys, shortcuts (Ctrl+/Alt+ combos, except AltGr =
@@ -72,6 +84,19 @@ Ctrl+Alt), IME composition, password field, session lock, overflow past `max_buf
 - The layer handling real keystrokes MUST call `TextBuffer::invalidate()` when that
   backspace fails: the user's key may have changed text the buffer never saw.
   `invalidate()` bumps the version without touching the contents.
+
+## Edit planning
+
+- `Edit::buffer_version` ties an edit to the buffer state it was based on.
+  `Listener` callbacks and `Session::snapshot()` supply the version; `on_text` also fires
+  (with empty `appended`) when the user's backspace changes the buffer.
+- `core::plan_edit` deletes from the caret back to the edit start, then types the
+  replacement and the old tail. One backspace per code point; no prefix trimming.
+- Never type control characters or line/paragraph separators: an edit whose replacement
+  or retyped tail contains one is `InvalidEdit` (a retyped newline could send a message).
+- `core::commit_plan` updates the buffer only after the plan was typed successfully.
+- Limitation: apps that delete a whole emoji sequence or cluster with one backspace will
+  delete too much when it lies in the retyped region.
 
 ## Process denylist
 

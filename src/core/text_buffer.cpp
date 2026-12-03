@@ -27,6 +27,21 @@ Status TextBuffer::backspace() {
   return {};
 }
 
+Status TextBuffer::replace_from(std::size_t start, std::u32string_view text) {
+  if (start > size_) return {ErrorCode::InvalidEdit};
+  if (text.size() > storage_.size() - start) {
+    clear();
+    return {ErrorCode::Overflow};
+  }
+  if (start == size_ && text.empty()) return {};
+  // move(), not copy(): `text` may point into this buffer.
+  std::char_traits<char32_t>::move(storage_.data() + start, text.data(), text.size());
+  size_ = start + text.size();
+  wipe(size_);
+  ++version_;
+  return {};
+}
+
 Status TextBuffer::clear() {
   wipe(0);
   size_ = 0;

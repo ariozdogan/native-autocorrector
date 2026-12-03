@@ -25,6 +25,14 @@ struct Edit {
   std::size_t start;
   std::size_t length;
   std::u32string replacement;
+  // The buffer version this edit was based on. A mismatch is StaleEdit.
+  std::uint64_t buffer_version = 0;
+};
+
+// The buffer and its version, read together.
+struct Snapshot {
+  std::u32string text;
+  std::uint64_t version = 0;
 };
 
 enum class ResetReason {
@@ -39,6 +47,8 @@ enum class ResetReason {
   SessionLock,
   Interrupted,
   DeniedProcess,  // the focused process is on the denylist
+  InjectedInput,  // another program injected input
+  EventsLost,     // the event queue filled up, or the hooks were reinstalled
 };
 
 // Receives events on the library's worker thread. Implementations must not
@@ -46,10 +56,12 @@ enum class ResetReason {
 class Listener {
  public:
   virtual ~Listener() = default;
-  // Text was appended to the buffer. `buffer` is the full buffer afterwards.
-  virtual void on_text(std::u32string_view appended, std::u32string_view buffer) = 0;
+  // The user changed the buffer. `appended` is empty when it changed some other
+  // way (backspace). `buffer` and `version` describe the state afterwards.
+  virtual void on_text(std::u32string_view appended, std::u32string_view buffer,
+                       std::uint64_t version) = 0;
   // The buffer was cleared because it can no longer be trusted.
-  virtual void on_reset(ResetReason reason) = 0;
+  virtual void on_reset(ResetReason reason, std::uint64_t version) = 0;
 };
 
 // Utility conversions at the API edge (UTF-8 <-> UTF-32, UTF-16 <-> UTF-32).
@@ -89,11 +101,13 @@ class Session {
   // `listener` must outlive the session or be cleared with nullptr.
   void set_listener(Listener* listener);
 
-  // Snapshot copy of the text before the caret.
-  std::u32string buffer() const;
+  // Copy of the text before the caret, with its version.
+  Snapshot snapshot() const;
 
   // Replaces [start, start+length) with `replacement` using backspaces and
-  // SendInput, then retypes whatever followed the span.
+  // SendInput, then retypes whatever followed the span. InvalidEdit if that
+  // would type a control character or line break. Does not call the listener;
+  // use snapshot() for the new version.
   Status apply_edit(const Edit& edit);
 
   void clear_buffer(ResetReason reason = ResetReason::Manual);
