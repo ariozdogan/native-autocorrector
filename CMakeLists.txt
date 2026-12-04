@@ -41,9 +41,11 @@ add_library(textlib STATIC
   src/core/lock_state.cpp
   src/core/modifiers.cpp
   src/core/text_buffer.cpp
+  src/core/translation.cpp
   src/core/utf.cpp
   src/core/window_rules.cpp
   src/win32/hook_thread.cpp
+  src/win32/key_translator.cpp
   src/win32/session.cpp
   src/win32/win32_system.cpp)
 target_include_directories(textlib PRIVATE "${generated_dir}" "${CMAKE_CURRENT_SOURCE_DIR}/src")

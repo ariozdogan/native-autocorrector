@@ -87,6 +87,9 @@ class EventProcessor {
   void report_reset(ResetReason reason, Notifications& out);
   void report_text(std::u32string_view appended, Notifications& out);
   void handle_key(const InputEvent& event, Notifications& out);
+  // If a dead key is pending, consumes it, resets and returns true.
+  bool finish_dead_key(Notifications& out);
+  void reset_unsupported(Notifications& out);
 
   Config config_;
   ForegroundProcess& processes_;
@@ -98,6 +101,7 @@ class EventProcessor {
   ModifierTracker modifiers_;
   std::optional<std::pair<WindowId, WindowId>> focus_;  // window, control
   bool locked_ = false;
+  bool dead_key_pending_ = false;
   ProcessorStats stats_;
 };
 

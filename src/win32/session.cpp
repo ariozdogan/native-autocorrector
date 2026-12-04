@@ -11,21 +11,13 @@
 #include "core/engine.hpp"
 #include "core/event_processor.hpp"
 #include "hook_thread.hpp"
+#include "key_translator.hpp"
 #include "win32_system.hpp"
 
 namespace textlib {
 namespace {
 
 constexpr DWORD kWorkerWaitMs = 250;
-
-// Stands in until key translation exists: keys produce no text.
-class NullTranslator final : public core::KeyTranslator {
- public:
-  std::optional<std::u32string> translate(const core::InputEvent&,
-                                          const core::ModifierState&) override {
-    return std::u32string();
-  }
-};
 
 // Set on a worker thread to its session.
 thread_local const void* t_worker_of = nullptr;
@@ -35,6 +27,7 @@ struct Running {
   Running(const Session::Options& options, const ProcessDenylist& denylist, HANDLE wake)
       : hooks(queue, wake),
         system(hooks),
+        translator(system),
         processor({options.max_buffer, options.skip_password_fields}, denylist, system,
                   system, translator, system),
         engine(processor, queue, system, hooks) {}
@@ -50,7 +43,7 @@ struct Running {
   core::InputQueue queue;
   win32::HookThread hooks;
   win32::Win32System system;
-  NullTranslator translator;
+  win32::Win32Translator translator;
   core::EventProcessor processor;
   core::Engine engine;
 };

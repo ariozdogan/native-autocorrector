@@ -17,20 +17,13 @@ TEST_CASE("processor: text keys", "[processor]") {
     REQUIRE(r.processor.stats().text_keys == 1);
   }
 
-  SECTION("an empty translation changes nothing") {
+  SECTION("an unsupported key resets") {
     r.type(U"x");
-    const auto v = r.processor.buffer().version();
-    r.type(U"");
-    REQUIRE(r.out.empty());
-    REQUIRE(r.processor.buffer().version() == v);
-  }
-
-  SECTION("no translation resets") {
-    r.type(U"x");
-    r.platform.next_text = std::nullopt;
-    r.send(key(vk::A));
+    r.press(Translation::Kind::Unsupported);
     REQUIRE(r.buffer_is(U""));
-    REQUIRE(r.one_reset(ResetReason::Shortcut));
+    REQUIRE(r.one_reset(ResetReason::UnsupportedInput));
+    r.type(U"y");
+    REQUIRE(r.buffer_is(U"y"));
   }
 
   SECTION("overflow reports a reset") {
@@ -67,6 +60,47 @@ TEST_CASE("processor: backspace", "[processor]") {
   }
 }
 
+TEST_CASE("processor: dead keys", "[processor][dead]") {
+  using Kind = Translation::Kind;
+  Rig r;
+  r.type(U"x");
+  r.press(Kind::DeadKey);
+  REQUIRE(r.one_reset(ResetReason::UnsupportedInput));
+  REQUIRE(r.buffer_is(U""));
+  const int translated = r.platform.translations;
+
+  SECTION("the next character resets without being translated") {
+    r.type(U"e");
+    REQUIRE(r.one_reset(ResetReason::UnsupportedInput));
+    REQUIRE(r.buffer_is(U""));
+    REQUIRE(r.platform.translations == translated);
+    r.type(U"y");
+    REQUIRE(r.buffer_is(U"y"));
+  }
+
+  SECTION("the next Backspace resets") {
+    r.send(key(vk::Back));
+    REQUIRE(r.one_reset(ResetReason::UnsupportedInput));
+    r.send(key(vk::Back));
+    REQUIRE(r.one_text(U"", U""));
+  }
+
+  SECTION("a second dead key completes the first") {
+    r.press(Kind::DeadKey);
+    REQUIRE(r.one_reset(ResetReason::UnsupportedInput));
+    r.type(U"y");
+    REQUIRE(r.buffer_is(U"y"));
+  }
+
+  SECTION("it stays pending across other resets and Shift") {
+    r.send(of_kind(EventKind::MouseDown));
+    r.send(key(vk::LShift));
+    r.type(U"e");
+    REQUIRE(r.one_reset(ResetReason::UnsupportedInput));
+    REQUIRE(r.buffer_is(U""));
+  }
+}
+
 TEST_CASE("processor: resets", "[processor]") {
   Rig r;
   r.type(U"x");
@@ -94,7 +128,7 @@ TEST_CASE("processor: focus", "[processor][focus]") {
   r.type(U"x");
 
   SECTION("a new window is checked before the key is handled") {
-    r.platform.next_text = std::u32string(U"y");
+    r.platform.next = {Translation::Kind::Text, U"y"};
     r.send(key(vk::A, kOther));
     REQUIRE(r.out.size() == 2);
     REQUIRE(r.out[0].reason == ResetReason::FocusChange);
@@ -116,7 +150,7 @@ TEST_CASE("processor: focus", "[processor][focus]") {
   }
 
   SECTION("a denied process stores nothing and reports once") {
-    r.platform.next_text = std::u32string(U"secret");
+    r.platform.next = {Translation::Kind::Text, U"secret"};
     r.send(key(vk::A, kTerminal));
     REQUIRE(r.one_reset(ResetReason::DeniedProcess));
     r.send(key(vk::A, kTerminal));

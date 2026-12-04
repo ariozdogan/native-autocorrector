@@ -32,6 +32,7 @@ const char* name(textlib::ResetReason reason) {
     case R::DeniedProcess: return "denied program (paused)";
     case R::InjectedInput: return "input from another program";
     case R::EventsLost: return "events lost";
+    case R::UnsupportedInput: return "unsupported input";
   }
   return "unknown";
 }

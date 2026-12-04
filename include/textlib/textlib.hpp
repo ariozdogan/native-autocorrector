@@ -1,8 +1,8 @@
 // textlib public API (v1).
 //
 // RULES: this header must never include <windows.h> or any Win32 header.
-// This version captures input but cannot yet translate keys into text or apply
-// edits; see CLAUDE.md.
+// This version captures English text only and cannot yet apply edits; see
+// CLAUDE.md.
 #pragma once
 
 #include <cstddef>
@@ -50,6 +50,7 @@ enum class ResetReason {
   DeniedProcess,  // the focused process is on the denylist
   InjectedInput,  // another program injected input
   EventsLost,     // the event queue filled up, or the hooks were reinstalled
+  UnsupportedInput,  // a key that did not produce plain English text
 };
 
 // Receives events on the library's worker thread. Implementations must not

@@ -120,8 +120,17 @@ TEST_CASE("classify: text keys", "[classify]") {
                             vk::Numpad0, vk::Divide}) {
     REQUIRE(press(key).type == KeyAction::Text);
     REQUIRE(press(key, {vk::LShift}).type == KeyAction::Text);
-    REQUIRE(press(key, {vk::LControl, vk::RMenu}).type == KeyAction::Text);  // AltGr
   }
+}
+
+TEST_CASE("classify: every Ctrl or Alt combination resets", "[classify]") {
+  for (std::uint16_t ctrl : {vk::LControl, vk::RControl})
+    for (std::uint16_t alt : {vk::LMenu, vk::RMenu}) {
+      REQUIRE(resets(press(vk::A, {ctrl, alt}), ResetReason::Shortcut));  // AltGr too
+      REQUIRE(resets(press(alt, {ctrl}), ResetReason::Shortcut));
+    }
+  REQUIRE(resets(press(vk::A, {vk::RControl}), ResetReason::Shortcut));
+  REQUIRE(resets(press(vk::A, {vk::RMenu}), ResetReason::Shortcut));
 }
 
 TEST_CASE("classify: backspace", "[classify]") {
@@ -158,8 +167,6 @@ TEST_CASE("classify: ignored keys", "[classify]") {
                             vk::VolumeUp}) {
     REQUIRE(press(key).type == KeyAction::Ignore);
   }
-  // The Alt half of AltGr.
-  REQUIRE(press(vk::RMenu, {vk::LControl}).type == KeyAction::Ignore);
   for (std::uint16_t key : {vk::A, vk::Back, vk::Return, vk::LWin, vk::LMenu}) {
     REQUIRE(classify(up(key), {}).type == KeyAction::Ignore);
     REQUIRE(classify(up(key, Origin::OtherProgram), {}).type == KeyAction::Ignore);

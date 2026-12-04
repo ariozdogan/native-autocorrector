@@ -48,8 +48,8 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
   the worker and returns. No allocation,
   translation, logging, buffer access, or `SendInput` inside the callback (the system
   removes slow hooks after `LowLevelHooksTimeout`).
-- Worker thread: drains the queue, translates keys (`ToUnicodeEx` with the foreground
-  thread's layout and flag 0x4 so dead-key state isn't consumed), updates the buffer,
+- Worker thread: drains the queue, translates keys (`ToUnicodeEx` with the focused
+  control's thread layout and flag 0x4 so dead-key state isn't consumed), updates the buffer,
   runs edits, invokes the Listener.
 
 ## Injection rules
@@ -72,7 +72,7 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 - Watchdog reinstalls back off from 2 s, doubling to 60 s, until the hooks deliver again.
 - `Session` (`src/win32/session.cpp`) runs one worker thread. Listener calls happen only
   there, with no state lock held. Until injection exists `apply_edit` returns
-  `NotSupported`; until translation exists a placeholder translator returns empty text.
+  `NotSupported`.
 - `apply_edit`, `deny_process` and `allow_process` return `NotStarted` when not running.
   An unsaved denial still applies; an unsaved allowance does not.
 - One running Session per process.
@@ -88,7 +88,24 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 - `examples/monitor` shows only counts, states and reset reasons, and stops after five
   minutes. Keep it that way.
 - Tests never install hooks. Real capture is checked by hand with the monitor.
-- To verify in step 3: Caps Lock state read from the worker thread may lag.
+- `examples` also builds two test windows from `src/win32/tools`: a password box, and a
+  typing check that compares the buffer with its own box and shows only match or differs
+  and lengths.
+- To verify by hand: the initial and resynced Caps Lock state (`GetKeyState` off the
+  hook thread may lag). If wrong, read it in the keyboard callback instead.
+
+## English input only
+
+- Text is captured only on English keyboard layouts (primary language of the HKL) and
+  only if every character produced is printable ASCII. Anything else resets with
+  `UnsupportedInput`.
+- Dead keys are never composed: the dead key resets, and so does the next text key
+  (untranslated) or Backspace.
+- Only Shift and Caps Lock reach translation. Every Ctrl, Alt (including AltGr) or Win
+  combination resets.
+- Limits: a Caps Lock turned off by Shift (a Windows option) is not tracked; apps that
+  change text themselves (autocorrect, autocomplete, inserted brackets) make the buffer
+  wrong. Address the latter before applying edits.
 
 ## Input policy
 
@@ -96,15 +113,15 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
   resets the buffer (`InjectedInput`); its modifier keys are still tracked. Our own tagged
   events are ignored. This excludes on-screen keyboards, text expanders and remapped keys.
 - Enter and Tab reset the buffer. Unlisted keys reset (fail closed).
-- A `Text` key that translates to nothing (e.g. a Ctrl+Alt shortcut) must reset.
+- A `Text` key that translates to nothing usable must reset.
 - A full event queue discards everything queued and reports `EventsLost`.
 - `core::HookWatchdog` detects silently removed hooks (heuristic); reinstalling resets the
   buffer, resyncs modifiers and counts as the last hook event.
 
 ## Buffer reset triggers
 
-Mouse click, focus change, navigation keys, shortcuts (Ctrl+/Alt+ combos, except AltGr =
-Ctrl+Alt), IME composition, password field, session lock, overflow past `max_buffer`.
+Mouse click, focus change, navigation keys, shortcuts (any Ctrl, Alt or Win combo),
+unsupported (non-English) input, IME composition, password field, session lock, overflow past `max_buffer`.
 
 ## Buffer versioning
 

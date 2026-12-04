@@ -38,7 +38,7 @@ struct EngineRig : Rig {
 
 TEST_CASE("engine: queued events are processed in order", "[engine]") {
   EngineRig r;
-  r.platform.next_text = std::u32string(U"x");
+  r.platform.next = {Translation::Kind::Text, U"x"};
   r.queue->push(key(vk::A));
   r.queue->push(key(vk::A));
   r.queue->push(key(vk::Back));

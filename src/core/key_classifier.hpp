@@ -15,8 +15,8 @@ struct KeyAction {
 };
 
 // `modifiers` is the state after the tracker has seen `event`. Unlisted keys
-// reset. A Text key may still produce no text (e.g. Ctrl+Alt shortcuts); key
-// translation has to reset in that case.
+// reset. A Text key may still produce nothing usable; key translation has to
+// reset in that case.
 KeyAction classify(const InputEvent& event, const ModifierState& modifiers);
 
 }  // namespace textlib::core

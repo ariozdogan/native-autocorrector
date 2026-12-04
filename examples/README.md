@@ -5,3 +5,5 @@
   minutes.
 - `textlib_password_box`: a window with a normal box and a classic password box, for
   checking password detection with the monitor. Source: `src/win32/tools/`.
+- `textlib_typing_check`: a window that compares the library's buffer with its own text
+  box, showing only match or differs and the lengths. Source: `src/win32/tools/`.

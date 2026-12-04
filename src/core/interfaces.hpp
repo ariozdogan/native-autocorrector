@@ -27,13 +27,22 @@ class FocusProbe {
   virtual bool is_password(WindowId control) = 0;
 };
 
+// What a key produced. Holds typed text.
+struct Translation {
+  enum class Kind {
+    Text,         // `text` was typed
+    DeadKey,      // an accent waiting to combine with the next key
+    Unsupported,  // nothing usable, so the buffer cannot be trusted
+  };
+  Kind kind = Kind::Unsupported;
+  std::u32string text;  // only for Text
+};
+
 class KeyTranslator {
  public:
   virtual ~KeyTranslator() = default;
-  // Empty: no text yet (e.g. a dead key). nullopt: the key produces no text, so
-  // the buffer must be reset.
-  virtual std::optional<std::u32string> translate(const InputEvent& event,
-                                                  const ModifierState& modifiers) = 0;
+  virtual Translation translate(const InputEvent& event,
+                                const ModifierState& modifiers) = 0;
 };
 
 class SystemState {

@@ -24,7 +24,7 @@ struct FakePlatform : ForegroundProcess, FocusProbe, KeyTranslator, SystemState,
   std::map<WindowId, WindowId> controls;  // default: control == window
   std::set<WindowId> passwords;
   int password_checks = 0;
-  std::optional<std::u32string> next_text = std::u32string(U"a");
+  Translation next{Translation::Kind::Text, U"a"};
   int translations = 0;
   ModifierState held;
   bool locked_now = false;
@@ -47,9 +47,9 @@ struct FakePlatform : ForegroundProcess, FocusProbe, KeyTranslator, SystemState,
     ++password_checks;
     return passwords.count(c) != 0;
   }
-  std::optional<std::u32string> translate(const InputEvent&, const ModifierState&) override {
+  Translation translate(const InputEvent&, const ModifierState&) override {
     ++translations;
-    return next_text;
+    return next;
   }
   ModifierState modifiers() override { return held; }
   bool session_locked() override { return locked_now; }
@@ -91,8 +91,13 @@ struct Rig {
     processor.process(e, out);
   }
   void type(std::u32string text, WindowId window = kEditor) {
-    platform.next_text = std::move(text);
+    platform.next = {Translation::Kind::Text, std::move(text)};
     send(key(vk::A, window));
+  }
+  // Presses a text key that translates to `kind`.
+  void press(Translation::Kind kind) {
+    platform.next = {kind, {}};
+    send(key(vk::A));
   }
   bool buffer_is(std::u32string_view expected) const {
     return processor.buffer().view() == expected;

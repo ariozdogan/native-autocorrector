@@ -39,9 +39,8 @@ KeyAction classify(const InputEvent& event, const ModifierState& modifiers) {
       return ignore();
     case vk::Menu:
     case vk::LMenu:
-    case vk::RMenu:
-      // With Ctrl down this is AltGr; alone it can open a menu.
-      return modifiers.ctrl() ? ignore() : reset(ResetReason::Shortcut);
+    case vk::RMenu:  // can open a menu; AltGr is not used for English
+      return reset(ResetReason::Shortcut);
     case vk::ProcessKey:
       return reset(ResetReason::Ime);
     case vk::Packet:  // a character sent by software, never a physical key
@@ -69,8 +68,7 @@ KeyAction classify(const InputEvent& event, const ModifierState& modifiers) {
   }
 
   if (in(key, vk::VolumeMute, vk::VolumeUp)) return ignore();
-  // Ctrl and Alt together may be AltGr; exactly one of them is a shortcut.
-  if (is_text_key(key) && !modifiers.win() && modifiers.ctrl() == modifiers.alt())
+  if (is_text_key(key) && !modifiers.win() && !modifiers.ctrl() && !modifiers.alt())
     return {KeyAction::Text, ResetReason::Manual};
   // Windows keys, function keys, shortcuts and anything unlisted.
   return reset(ResetReason::Shortcut);

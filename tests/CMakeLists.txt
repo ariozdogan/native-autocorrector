@@ -23,6 +23,7 @@ add_executable(textlib_tests
   test_session.cpp
   test_window_rules.cpp
   test_text_buffer.cpp
+  test_translation.cpp
   test_utf.cpp)
 target_compile_definitions(textlib_tests PRIVATE
   TEXTLIB_DEFAULT_DENYLIST_PATH="${PROJECT_SOURCE_DIR}/config/denylist.ini")

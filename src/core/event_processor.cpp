@@ -95,6 +95,7 @@ void EventProcessor::handle_key(const InputEvent& event, Notifications& out) {
       return;
     case KeyAction::Backspace:
       if (paused()) return;
+      if (finish_dead_key(out)) return;
       ++stats_.backspaces;
       gate_.backspace();  // invalidates the buffer itself if it was empty
       report_text({}, out);
@@ -102,21 +103,33 @@ void EventProcessor::handle_key(const InputEvent& event, Notifications& out) {
     case KeyAction::Text: {
       if (paused()) return;  // never translate keys while paused
       ++stats_.text_keys;
-      auto text = translator_.translate(event, modifiers_.state());
-      if (!text) {
-        gate_.reset(ResetReason::Shortcut);
-        report_reset(ResetReason::Shortcut, out);
-        return;
-      }
-      if (text->empty()) return;
-      if (gate_.append(*text).code == ErrorCode::Overflow)
+      // Not translated: what the dead key combines with this is unknown.
+      if (finish_dead_key(out)) return;
+      auto translated = translator_.translate(event, modifiers_.state());
+      if (translated.kind != Translation::Kind::Text) {
+        dead_key_pending_ = translated.kind == Translation::Kind::DeadKey;
+        reset_unsupported(out);
+      } else if (gate_.append(translated.text).code == ErrorCode::Overflow) {
         report_reset(ResetReason::Overflow, out);
-      else
-        report_text(*text, out);
-      secure_wipe(*text);
+      } else {
+        report_text(translated.text, out);
+      }
+      secure_wipe(translated.text);
       return;
     }
   }
+}
+
+bool EventProcessor::finish_dead_key(Notifications& out) {
+  if (!dead_key_pending_) return false;
+  dead_key_pending_ = false;
+  reset_unsupported(out);
+  return true;
+}
+
+void EventProcessor::reset_unsupported(Notifications& out) {
+  gate_.reset(ResetReason::UnsupportedInput);
+  report_reset(ResetReason::UnsupportedInput, out);
 }
 
 void EventProcessor::events_lost(Notifications& out) {
