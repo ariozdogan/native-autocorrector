@@ -16,6 +16,7 @@ add_executable(textlib_tests
   test_edit_planner.cpp
   test_editor.cpp
   test_key_sequence.cpp
+  test_key_hold.cpp
   test_denylist_store.cpp
   test_engine.cpp
   test_event_processor.cpp

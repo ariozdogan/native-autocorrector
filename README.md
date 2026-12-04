@@ -5,7 +5,8 @@ system-wide spellcheck/autocorrect tool can capture typed text and edit it.
 
 **Status:** early. Input hooks, English typed text, the buffer, the process denylist and
 basic edits are implemented. Only English keyboard layouts and printable ASCII are
-captured. Typing at the exact moment of an edit can still disturb it; this is reported.
+captured. Keys typed during an edit are held briefly and replayed after it; a mouse click
+at that moment can still disturb it, which is reported.
 
 ## v1 scope
 

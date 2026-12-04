@@ -1,4 +1,5 @@
 #include "hook_thread.hpp"
+#include "marker_key.hpp"
 
 #include <wtsapi32.h>
 
@@ -12,6 +13,8 @@ namespace {
 constexpr UINT kStopMessage = WM_APP + 1;
 constexpr UINT kReinstallMessage = WM_APP + 2;
 constexpr wchar_t kWindowClass[] = L"textlib.hook_window";
+constexpr DWORD kReplayPollMs = 10;
+constexpr DWORD kReplayRetryMs = 50;
 
 // Hook callbacks carry no context pointer, hence one instance per process.
 std::atomic<HookThread*> g_running{nullptr};
@@ -74,6 +77,20 @@ Status HookThread::start() {
     g_running.store(nullptr);
     return {ErrorCode::HookInstallFailed};
   }
+
+  replay_quit_.store(false);
+  release_requested_.store(-1);
+  replay_wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+  if (replay_wake_ != nullptr) {
+    try {
+      replayer_ = std::thread([this] { replay_loop(); });
+    } catch (...) {
+    }
+  }
+  if (!replayer_.joinable()) {
+    stop();
+    return {ErrorCode::HookInstallFailed};
+  }
   return {};
 }
 
@@ -83,7 +100,23 @@ void HookThread::stop() {
   while (!PostThreadMessageW(thread_id_, kStopMessage, 0, 0)) Sleep(10);
   thread_.join();
   started_ = false;
+  stop_replayer();  // after the hooks are gone, so nothing new is held
   g_running.store(nullptr);
+}
+
+void HookThread::stop_replayer() {
+  if (replayer_.joinable()) {
+    replay_quit_.store(true);
+    SetEvent(replay_wake_);
+    replayer_.join();
+  }
+  if (replay_wake_ != nullptr) CloseHandle(replay_wake_);
+  replay_wake_ = nullptr;
+}
+
+void HookThread::release_hold(std::uint8_t id) {
+  release_requested_.store(id);
+  if (replay_wake_ != nullptr) SetEvent(replay_wake_);
 }
 
 bool HookThread::locked() const { return locked_.load(); }
@@ -205,40 +238,134 @@ void HookThread::apply(std::optional<core::EventKind> change) {
   push_kind(*change, nullptr);
 }
 
-// Runs inside the system's input path: record, push and return. No allocation,
+void HookThread::push_marker(core::EventKind kind, std::uint8_t id) {
+  core::InputEvent event;
+  event.kind = kind;
+  event.origin = core::Origin::Self;
+  event.scan = id;
+  push(event);
+  SetEvent(edit_done_);
+}
+
+void HookThread::push_key(WPARAM wparam, const KBDLLHOOKSTRUCT& key, core::Origin origin) {
+  core::InputEvent event;
+  event.kind = (wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN) ? core::EventKind::KeyDown
+                                                                  : core::EventKind::KeyUp;
+  event.origin = origin;
+  event.vk = static_cast<std::uint16_t>(key.vkCode);
+  event.scan = static_cast<std::uint16_t>(key.scanCode);
+  event.extended = (key.flags & LLKHF_EXTENDED) != 0;
+  event.time_ms = key.time;
+  event.window = reinterpret_cast<std::uintptr_t>(GetForegroundWindow());
+  push(event);
+}
+
+bool HookThread::intercept(WPARAM wparam, const KBDLLHOOKSTRUCT& key) {
+  const bool injected = (key.flags & LLKHF_INJECTED) != 0;
+  const core::TagInfo tag = core::read_tag(injected, key.dwExtraInfo, own_tag_);
+
+  if (tag.ours) {
+    switch (tag.kind) {
+      case core::TagKind::Body:  // our own edit: not queued
+        return false;
+      case core::TagKind::EditEnd:
+        push_marker(core::EventKind::EditDone, tag.edit_id);
+        return false;
+      case core::TagKind::EditStart:
+        hold_.start(tag.edit_id, GetTickCount());
+        push_marker(core::EventKind::EditStarted, tag.edit_id);
+        SetEvent(replay_wake_);  // to watch the time limit
+        return true;
+      case core::TagKind::Replay:  // the user's key, arriving now
+        push_key(wparam, key, core::Origin::User);
+        return false;
+      case core::TagKind::Release: {
+        const auto release = hold_.on_release_marker(tag.edit_id);
+        if (release.broken) push_marker(core::EventKind::HoldBroken, tag.edit_id);
+        if (release.replay_again) release_hold(tag.edit_id);
+        return true;
+      }
+    }
+  }
+
+  if (!injected) {
+    core::HeldKey held;
+    held.vk = static_cast<std::uint16_t>(key.vkCode);
+    held.scan = static_cast<std::uint16_t>(key.scanCode);
+    held.extended = (key.flags & LLKHF_EXTENDED) != 0;
+    held.down = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
+    switch (hold_.on_key(held, GetTickCount())) {
+      case core::KeyHold::Decision::Held:
+        return true;  // queued when it is replayed
+      case core::KeyHold::Decision::PassBroken:
+        push_marker(core::EventKind::HoldBroken, hold_.id());
+        release_hold(hold_.id());
+        break;
+      case core::KeyHold::Decision::Pass:
+        break;
+    }
+  }
+  push_key(wparam, key, core::origin_of(injected, key.dwExtraInfo, own_tag_));
+  return false;
+}
+
+// Runs inside the system's input path: decide, record and return. No allocation,
 // translation, logging, buffer access or SendInput here.
 LRESULT CALLBACK HookThread::keyboard_proc(int code, WPARAM wparam, LPARAM lparam) {
   HookThread* self = g_running.load(std::memory_order_acquire);
   if (code == HC_ACTION && self != nullptr) {
     self->last_event_ms_.store(GetTickCount());
-    const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lparam);
-    const bool injected = (key.flags & LLKHF_INJECTED) != 0;
-    const core::TagInfo tag = core::read_tag(injected, key.dwExtraInfo, self->own_tag_);
-    if (tag.ours) {
-      // Our own edits are not queued, except the marker that ends each one.
-      if (tag.marker) {
-        core::InputEvent done;
-        done.kind = core::EventKind::EditDone;
-        done.origin = core::Origin::Self;
-        done.scan = *tag.marker;
-        self->push(done);
-        SetEvent(self->edit_done_);
-      }
-    } else {
-      core::InputEvent event;
-      event.kind = (wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN)
-                       ? core::EventKind::KeyDown
-                       : core::EventKind::KeyUp;
-      event.origin = core::origin_of(injected, key.dwExtraInfo, self->own_tag_);
-      event.vk = static_cast<std::uint16_t>(key.vkCode);
-      event.scan = static_cast<std::uint16_t>(key.scanCode);
-      event.extended = (key.flags & LLKHF_EXTENDED) != 0;
-      event.time_ms = key.time;
-      event.window = reinterpret_cast<std::uintptr_t>(GetForegroundWindow());
-      self->push(event);
-    }
+    if (self->intercept(wparam, *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lparam)))
+      return 1;
   }
   return CallNextHookEx(nullptr, code, wparam, lparam);
+}
+
+void HookThread::replay_loop() {
+  DWORD retried = 0;
+  while (true) {
+    WaitForSingleObject(replay_wake_, hold_.holding() ? kReplayPollMs : INFINITE);
+    if (replay_quit_.load()) break;
+    int requested = release_requested_.exchange(-1);
+    const DWORD now = GetTickCount();
+    // Holding ends by itself, even if whoever asked for it has stalled.
+    if (hold_.expired(now) && now - retried >= kReplayRetryMs) {
+      hold_.expire();
+      requested = hold_.id();
+      retried = now;
+    }
+    if (requested >= 0 && requested == hold_.id())
+      replay(static_cast<std::uint8_t>(requested), true);
+  }
+  replay(hold_.id(), false);  // stopping: give back whatever is still held
+}
+
+// Held keys are typed text: only fixed storage here, zeroed afterwards.
+void HookThread::replay(std::uint8_t id, bool with_marker) {
+  core::HeldKey keys[core::KeyHold::kCapacity];
+  INPUT inputs[core::KeyHold::kCapacity + 1] = {};
+  const std::size_t count = hold_.take(keys);
+  for (std::size_t i = 0; i < count; ++i) {
+    inputs[i].type = INPUT_KEYBOARD;
+    inputs[i].ki.wVk = keys[i].vk;
+    inputs[i].ki.wScan = keys[i].scan;
+    inputs[i].ki.dwFlags = (keys[i].extended ? KEYEVENTF_EXTENDEDKEY : 0) |
+                           (keys[i].down ? 0 : KEYEVENTF_KEYUP);
+    inputs[i].ki.dwExtraInfo = core::make_tag(own_tag_, core::TagKind::Replay);
+  }
+  std::size_t total = count;
+  if (with_marker) {
+    INPUT& marker = inputs[total++];
+    marker.type = INPUT_KEYBOARD;
+    marker.ki.wVk = kMarkerKey;
+    marker.ki.dwFlags = KEYEVENTF_KEYUP;
+    marker.ki.dwExtraInfo = core::make_tag(own_tag_, core::TagKind::Release, id);
+  }
+  if (total != 0 &&
+      SendInput(static_cast<UINT>(total), inputs, sizeof(INPUT)) != total)
+    hold_.abort();  // refused: do not go on swallowing keys
+  SecureZeroMemory(keys, sizeof(keys));
+  SecureZeroMemory(inputs, sizeof(inputs));
 }
 
 LRESULT CALLBACK HookThread::mouse_proc(int code, WPARAM wparam, LPARAM lparam) {

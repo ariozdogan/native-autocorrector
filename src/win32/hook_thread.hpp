@@ -11,13 +11,15 @@
 
 #include "core/engine.hpp"
 #include "core/interfaces.hpp"
+#include "core/key_hold.hpp"
 #include "core/lock_state.hpp"
 
 namespace textlib::win32 {
 
 // Installs the low-level keyboard and mouse hooks, focus notifications and lock
 // and sleep notifications, and feeds the queue. This thread is the queue's only
-// producer. Only one HookThread per process can be running.
+// producer. While an edit is typed it also holds the user's keys; a second thread
+// replays them. Only one HookThread per process can be running.
 class HookThread final : public core::HookControl {
  public:
   // `queue`, `wake` (an event signalled after each push) and `edit_done` (also
@@ -34,6 +36,8 @@ class HookThread final : public core::HookControl {
 
   bool locked() const;  // session locked or asleep
   std::uintptr_t tag_base() const;  // marks input this session injects
+  // Asks for the keys held for edit `id` to be replayed. Safe from any thread.
+  void release_hold(std::uint8_t id);
 
   std::uint32_t last_hook_event_ms() override;
   void reinstall() override;
@@ -45,6 +49,13 @@ class HookThread final : public core::HookControl {
   bool install_hooks();
   void uninstall_hooks();
   void push(const core::InputEvent& event);
+  void push_marker(core::EventKind kind, std::uint8_t id);
+  void push_key(WPARAM wparam, const KBDLLHOOKSTRUCT& key, core::Origin origin);
+  // Returns true if the key must not reach the program.
+  bool intercept(WPARAM wparam, const KBDLLHOOKSTRUCT& key);
+  void replay_loop();
+  void replay(std::uint8_t id, bool with_marker);
+  void stop_replayer();
   void push_kind(core::EventKind kind, HWND window);
   void apply(std::optional<core::EventKind> change);
 
@@ -61,6 +72,11 @@ class HookThread final : public core::HookControl {
   std::uintptr_t own_tag_;
 
   std::thread thread_;
+  std::thread replayer_;
+  HANDLE replay_wake_ = nullptr;
+  core::KeyHold hold_;
+  std::atomic<int> release_requested_{-1};  // an edit number, or -1
+  std::atomic<bool> replay_quit_{false};
   DWORD thread_id_ = 0;
   bool started_ = false;  // written by the hook thread before `ready` is signalled
 

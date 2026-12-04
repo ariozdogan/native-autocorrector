@@ -44,8 +44,8 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 
 - Hook thread: installs `WH_KEYBOARD_LL` and `WH_MOUSE_LL`, runs a `GetMessage` loop. The
   callback reads the foreground window handle (`GetForegroundWindow`, nothing else about
-  it) and the tick count, then ONLY pushes an event onto a lock-free SPSC queue, signals
-  the worker and returns. No allocation,
+  it) and the tick count, then ONLY pushes an event onto a lock-free SPSC queue (or, during an
+  edit, moves the key into the fixed hold buffer and swallows it), signals and returns. No allocation,
   translation, logging, buffer access, or `SendInput` inside the callback (the system
   removes slow hooks after `LowLevelHooksTimeout`).
 - Worker thread: drains the queue, translates keys (`ToUnicodeEx` with the focused
@@ -54,21 +54,23 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 
 ## Injection rules
 
-- Injected input carries a per-run tag in `dwExtraInfo` (`core/injection_tag`). The hook
-  does not queue our events, except an `EditDone` marker, numbered, for the last event of
-  each edit.
+- Injected input carries a per-run tag in `dwExtraInfo` (`core/injection_tag`) giving
+  its kind and edit number. The hook does not queue our edit events, only markers.
 - `core::Editor` runs an edit on the caller's thread with the session's state lock held:
-  drain the queue, recheck focus, plan, refuse (`EditTooLong`, `KeysHeld` for Ctrl, Alt or
-  Win; Shift is allowed), send one `SendInput` batch, then wait up to 500 ms for the
-  marker. No delays between keys.
-- A key press (except Shift, Caps Lock and volume), click, focus change, lock or lost
-  event before the marker returns `Interrupted`; a refused or unseen batch returns
-  `InjectionFailed`. Both reset the buffer with `ResetReason::Interrupted`. Text notices
-  from that window are dropped.
-- Interference is detected, not prevented. Step 4b (needs its own approved design) will
-  briefly hold and replay the user's keys: end holding automatically after 200 ms, never
-  hold a key that cannot be replayed, no allocation in the callback. Mouse input is not
-  held.
+  drain, recheck focus, check (`EditTooLong`, `KeysHeld` for Ctrl, Alt or Win; Shift is
+  allowed), begin holding, wait for `EditStarted`, plan again so keys that got in first
+  are retyped, send one `SendInput` batch, wait for `EditDone`, commit, release. Each
+  wait is up to 500 ms. Every path after beginning releases.
+- Holding (`core::KeyHold`): the hook swallows the user's keys (never injected ones)
+  between our start marker and release. A replayer thread in `HookThread` sends them,
+  followed by a release marker; keys arriving meanwhile stay held. Holding ends by itself
+  after 200 ms (replayer) and unconditionally at 400 ms or 64 held keys (callback), which
+  queues `HoldBroken`. Replayed keys are queued and processed as the user's own.
+- The two marker events are swallowed and never reach programs.
+- A key press (except Shift, Caps Lock and volume), click, focus change or lock before
+  `EditDone`, a broken hold or lost events give `Interrupted`; a refused or unseen batch
+  gives `InjectionFailed`. Both reset the buffer with `ResetReason::Interrupted`.
+- The mouse is not held: interference from it is only detected.
 - Replacement text uses `KEYEVENTF_UNICODE` (surrogate pairs = two units); deletion uses
   `VK_BACK`.
 

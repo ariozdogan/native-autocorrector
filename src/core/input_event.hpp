@@ -16,7 +16,10 @@ enum class EventKind : std::uint8_t {
   FocusChanged,
   SessionLocked,
   SessionUnlocked,
-  EditDone,  // the last event of our edit arrived; `scan` holds its number
+  // For the editor; `scan` holds the edit's number.
+  EditStarted,  // our start marker arrived: keys are now being held
+  EditDone,     // the last event of our edit arrived
+  HoldBroken,   // holding had to end early
 };
 
 enum class Origin : std::uint8_t {

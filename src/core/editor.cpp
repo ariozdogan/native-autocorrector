@@ -37,21 +37,30 @@ Status Editor::apply(const Edit& edit, Notifications& out) {
   engine_.drain(out);
   processor_.refresh_focus(out);
 
-  const PlanResult planned = processor_.plan(edit);
-  if (!planned.status.ok()) return planned.status;
-  if (planned.plan.backspaces > config_.max_backspaces) return {ErrorCode::EditTooLong};
+  PlanResult planned;
+  if (const Status status = check(edit, planned); !status.ok()) return status;
   if (planned.plan.backspaces == 0 && planned.plan.text.empty()) return {};
 
-  const ModifierState held = system_.modifiers();
-  if (held.ctrl() || held.alt() || held.win()) return {ErrorCode::KeysHeld};
+  const std::uint8_t id = ++next_id_;
+  // Every way out from here replays the held keys.
+  struct Hold {
+    Injector& injector;
+    std::uint8_t id;
+    ~Hold() { injector.release_hold(id); }
+  } const hold{injector_, id};
+  injector_.begin_hold(id);
+  if (const Status status = wait_until_holding(id, out); !status.ok()) return status;
+
+  // Keys that got in first are now in the buffer: plan again to include them.
+  processor_.refresh_focus(out);
+  if (const Status status = check(edit, planned); !status.ok()) return status;
 
   const KeySequence keys = build_keys(planned.plan);
-  const std::uint8_t id = ++next_id_;
   if (!injector_.send(keys.strokes, id)) {
     abandon(out);
     return {ErrorCode::InjectionFailed};
   }
-  if (const Status status = await(id, out); !status.ok()) return status;
+  if (const Status status = wait_until_typed(id, out); !status.ok()) return status;
 
   // The text is on screen. If it no longer fits, only the buffer is lost.
   if (processor_.commit(planned.plan).code == ErrorCode::Overflow)
@@ -59,52 +68,78 @@ Status Editor::apply(const Edit& edit, Notifications& out) {
   return {};
 }
 
-// Waits until the end of our batch comes back through the hooks. Everything
-// queued before it happened before our batch reached the program.
-Status Editor::await(std::uint8_t id, Notifications& out) {
-  const std::uint32_t started = injector_.now_ms();
-  Notifications seen;
-  bool interfered = false;
-  bool arrived = false;
-  while (!arrived) {
-    if (queue_.discard_if_lost()) {
-      processor_.events_lost(seen);
-      interfered = true;
-      break;  // our marker may be among what was lost
-    }
-    InputEvent event;
-    while (!arrived && queue_.pop(event)) {
-      if (event.kind == EventKind::EditDone) {
-        arrived = event.scan == id;
-        continue;
-      }
-      const auto version = processor_.buffer().version();
-      processor_.process(event, seen);
-      if (disturbs(event) || processor_.buffer().version() != version) interfered = true;
-    }
-    event = {};
-    if (arrived) break;
-    const std::uint32_t waited = injector_.now_ms() - started;
-    if (waited >= config_.timeout_ms) {
-      abandon(out);
-      return {ErrorCode::InjectionFailed};
-    }
-    injector_.wait_for_input(config_.timeout_ms - waited);
-  }
+Status Editor::check(const Edit& edit, PlanResult& planned) const {
+  planned = processor_.plan(edit);
+  if (!planned.status.ok()) return planned.status;
+  if (planned.plan.backspaces > config_.max_backspaces) return {ErrorCode::EditTooLong};
+  if (planned.plan.backspaces == 0 && planned.plan.text.empty()) return {};
+  const ModifierState held = system_.modifiers();
+  if (held.ctrl() || held.alt() || held.win()) return {ErrorCode::KeysHeld};
+  return {};
+}
 
-  if (arrived) {
+// Everything queued ahead of the start marker reached the program before our
+// edit, so it is ordinary input.
+Status Editor::wait_until_holding(std::uint8_t id, Notifications& out) {
+  const Arrival result = await(EventKind::EditStarted, id, out);
+  if (result.arrived && !result.lost) return {};
+  abandon(out);
+  return {result.lost ? ErrorCode::Interrupted : ErrorCode::InjectionFailed};
+}
+
+// Anything queued ahead of the end marker may have landed inside the edit.
+Status Editor::wait_until_typed(std::uint8_t id, Notifications& out) {
+  Notifications seen;
+  Arrival result = await(EventKind::EditDone, id, seen);
+  if (result.arrived) {
     const auto version = processor_.buffer().version();
     processor_.refresh_focus(seen);
-    if (processor_.buffer().version() != version) interfered = true;
+    if (processor_.buffer().version() != version) result.touched = true;
   }
-  if (!interfered) return {};
+  if (result.arrived && !result.lost && !result.touched) return {};
 
   // Text notices would describe a buffer that missed our edit; pass on the rest.
   for (auto& notification : seen)
     if (notification.type == Notification::Type::Reset)
       out.push_back(std::move(notification));
   abandon(out);
-  return {ErrorCode::Interrupted};
+  const bool never_seen = !result.arrived && !result.lost;
+  return {never_seen ? ErrorCode::InjectionFailed : ErrorCode::Interrupted};
+}
+
+Editor::Arrival Editor::await(EventKind wanted, std::uint8_t id, Notifications& seen) {
+  const std::uint32_t started = injector_.now_ms();
+  Arrival result;
+  for (;;) {
+    if (queue_.discard_if_lost()) {
+      processor_.events_lost(seen);
+      result.lost = true;  // the marker may be among what was lost
+      return result;
+    }
+    InputEvent event;
+    while (queue_.pop(event)) {
+      switch (event.kind) {
+        case EventKind::EditStarted:
+        case EventKind::EditDone:
+          if (event.kind != wanted || event.scan != id) continue;
+          result.arrived = true;
+          return result;
+        case EventKind::HoldBroken:
+          if (event.scan == id) result.lost = true;
+          continue;
+        default:
+          break;
+      }
+      const auto version = processor_.buffer().version();
+      processor_.process(event, seen);
+      if (disturbs(event) || processor_.buffer().version() != version)
+        result.touched = true;
+    }
+    event = {};
+    const std::uint32_t waited = injector_.now_ms() - started;
+    if (waited >= config_.timeout_ms) return result;
+    injector_.wait_for_input(config_.timeout_ms - waited);
+  }
 }
 
 void Editor::abandon(Notifications& out) {

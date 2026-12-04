@@ -3,7 +3,10 @@
 namespace textlib::core {
 namespace {
 
-constexpr std::uintptr_t kLowBits = 0x1FF, kMarkerBit = 0x100, kIdBits = 0xFF;
+constexpr std::uintptr_t kLowBits = 0xFFF, kIdBits = 0xFF, kKindBits = 0xF;
+constexpr int kKindShift = 8;
+
+bool numbered(TagKind kind) { return kind != TagKind::Body && kind != TagKind::Replay; }
 
 }  // namespace
 
@@ -12,16 +15,19 @@ std::uintptr_t make_tag_base(std::uintptr_t random) {
   return base != 0 ? base : kLowBits + 1;
 }
 
-std::uintptr_t marker_tag(std::uintptr_t base, std::uint8_t edit_id) {
-  return base | kMarkerBit | edit_id;
+std::uintptr_t make_tag(std::uintptr_t base, TagKind kind, std::uint8_t edit_id) {
+  return base | (static_cast<std::uintptr_t>(kind) << kKindShift) |
+         (numbered(kind) ? edit_id : 0);
 }
 
 TagInfo read_tag(bool injected, std::uintptr_t extra, std::uintptr_t base) {
   if (!injected || (extra & ~kLowBits) != base) return {};
-  const std::uintptr_t low = extra & kLowBits;
-  if (low == 0) return {true, std::nullopt};
-  if ((low & kMarkerBit) == 0) return {};
-  return {true, static_cast<std::uint8_t>(low & kIdBits)};
+  const auto number = (extra >> kKindShift) & kKindBits;
+  if (number > static_cast<std::uintptr_t>(TagKind::Release)) return {};
+  const auto kind = static_cast<TagKind>(number);
+  const auto id = static_cast<std::uint8_t>(extra & kIdBits);
+  if (!numbered(kind) && id != 0) return {};
+  return {true, kind, id};
 }
 
 }  // namespace textlib::core

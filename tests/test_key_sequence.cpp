@@ -68,33 +68,38 @@ TEST_CASE("keys: wiping zeroes the strokes", "[keys][privacy]") {
 }
 
 TEST_CASE("tags: our own injected input", "[tags]") {
-  for (std::uintptr_t random : {std::uintptr_t(0), std::uintptr_t(0x1FF),
+  for (std::uintptr_t random : {std::uintptr_t(0), std::uintptr_t(0xFFF),
                                 std::uintptr_t(0x12345678)}) {
     const auto base = make_tag_base(random);
     REQUIRE(base != 0);
-    REQUIRE((base & 0x1FF) == 0);
+    REQUIRE((base & 0xFFF) == 0);
   }
 
   const auto base = make_tag_base(0xABCDE000);
 
-  SECTION("body events") {
-    const auto t = read_tag(true, base, base);
-    REQUIRE(t.ours);
-    REQUIRE_FALSE(t.marker);
-  }
-  SECTION("the marker carries the edit number") {
-    for (int id : {0, 1, 255}) {
-      const auto t =
-          read_tag(true, marker_tag(base, static_cast<std::uint8_t>(id)), base);
+  SECTION("body and replay events") {
+    REQUIRE(make_tag(base, TagKind::Body) == base);
+    for (auto kind : {TagKind::Body, TagKind::Replay}) {
+      const auto t = read_tag(true, make_tag(base, kind), base);
       REQUIRE(t.ours);
-      REQUIRE(t.marker == static_cast<std::uint8_t>(id));
+      REQUIRE(t.kind == kind);
     }
+  }
+  SECTION("markers carry the edit number") {
+    for (auto kind : {TagKind::EditStart, TagKind::EditEnd, TagKind::Release})
+      for (int id : {0, 1, 255}) {
+        const auto t =
+            read_tag(true, make_tag(base, kind, static_cast<std::uint8_t>(id)), base);
+        REQUIRE(t.ours);
+        REQUIRE(t.kind == kind);
+        REQUIRE(t.edit_id == id);
+      }
   }
   SECTION("anything else is not ours") {
     REQUIRE_FALSE(read_tag(true, 0, base).ours);
-    REQUIRE_FALSE(read_tag(true, base + 0x200, base).ours);
-    REQUIRE_FALSE(read_tag(true, base | 1, base).ours);  // number without the flag
-    REQUIRE_FALSE(read_tag(false, base, base).ours);     // not injected
-    REQUIRE_FALSE(read_tag(false, marker_tag(base, 3), base).marker);
+    REQUIRE_FALSE(read_tag(true, base + 0x1000, base).ours);
+    REQUIRE_FALSE(read_tag(true, base | 1, base).ours);      // numbered body
+    REQUIRE_FALSE(read_tag(true, base | 0x900, base).ours);  // unknown kind
+    REQUIRE_FALSE(read_tag(false, base, base).ours);         // not injected
   }
 }

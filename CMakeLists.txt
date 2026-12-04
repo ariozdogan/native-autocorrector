@@ -40,6 +40,7 @@ add_library(textlib STATIC
   src/core/injection_tag.cpp
   src/core/input_event.cpp
   src/core/key_classifier.cpp
+  src/core/key_hold.cpp
   src/core/key_sequence.cpp
   src/core/lock_state.cpp
   src/core/modifiers.cpp

@@ -126,12 +126,16 @@ class Session {
   // a Listener callback. Does not call the listener on success; use snapshot()
   // for the new version.
   //
+  // The user's keys are held for the moment the edit takes and replayed behind
+  // it. Replayed keys appear to other programs as software input.
+  //
   // Nothing is sent on NotStarted, Paused, StaleEdit, InvalidEdit (span out of
   // range, or it would type a control character or line break), EditTooLong or
   // KeysHeld (Ctrl, Alt or Windows is down; try again later).
-  // Interrupted: input or a focus change got in ahead of the edit, which may
-  // have changed the wrong text. InjectionFailed: Windows refused the input or
-  // it was never seen to arrive. Both reset the buffer.
+  // Interrupted: a click or focus change got in ahead of the edit, which may
+  // have changed the wrong text, or holding had to end early. InjectionFailed:
+  // Windows refused the input or it was never seen to arrive. Both reset the
+  // buffer. The mouse is not held.
   //
   // Programs that change text themselves (autocomplete, autocorrect) can make an
   // edit delete the wrong characters. This cannot be detected.

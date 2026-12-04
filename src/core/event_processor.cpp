@@ -54,7 +54,9 @@ void EventProcessor::initialize(Notifications& out) {
 
 void EventProcessor::process(const InputEvent& event, Notifications& out) {
   switch (event.kind) {
-    case EventKind::EditDone:  // meant for an Editor; a late one is meaningless
+    case EventKind::EditStarted:  // meant for an Editor; late ones are meaningless
+    case EventKind::HoldBroken:
+    case EventKind::EditDone:
       return;
     case EventKind::SessionLocked:
       if (locked_) return;

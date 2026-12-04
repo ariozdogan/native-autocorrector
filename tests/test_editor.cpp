@@ -14,8 +14,8 @@ using textlib::ErrorCode;
 
 namespace {
 
-InputEvent marker(std::uint8_t id) {
-  auto e = of_kind(EventKind::EditDone);
+InputEvent marker(std::uint8_t id, EventKind kind = EventKind::EditDone) {
+  auto e = of_kind(kind);
   e.origin = Origin::Self;
   e.scan = id;
   return e;
@@ -27,12 +27,23 @@ struct FakeInjector : Injector {
   InputQueue& queue;
   bool accept = true;
   bool arrives = true;
-  std::vector<InputEvent> before, after;  // around the marker
+  bool starts = true;                        // the start marker comes back
+  std::vector<InputEvent> early;             // queued ahead of the start marker
+  std::vector<InputEvent> before, after;     // around the end marker
+  std::function<void()> holding;             // runs as holding begins
+  std::vector<std::uint8_t> held, released;  // edit numbers
   std::function<void()> during;
   std::vector<std::vector<KeyStroke>> batches;
   std::vector<std::uint8_t> ids;
   std::uint32_t clock = 1000;
 
+  void begin_hold(std::uint8_t id) override {
+    held.push_back(id);
+    if (holding) holding();
+    for (const auto& e : early) queue.push(e);
+    if (starts) queue.push(marker(id, EventKind::EditStarted));
+  }
+  void release_hold(std::uint8_t id) override { released.push_back(id); }
   bool send(std::span<const KeyStroke> strokes, std::uint8_t id) override {
     batches.emplace_back(strokes.begin(), strokes.end());
     ids.push_back(id);
@@ -88,6 +99,8 @@ TEST_CASE("editor: a successful edit", "[editor]") {
   REQUIRE(r.injector.batches.size() == 1);
   REQUIRE(r.injector.batches[0].size() == 16);  // 4 backspaces and 4 characters
   REQUIRE(r.out.empty());                       // the listener is not called
+  REQUIRE(r.injector.held == r.injector.ids);
+  REQUIRE(r.injector.released == r.injector.ids);
 
   SECTION("each edit has its own number") {
     r.version = r.processor.buffer().version();
@@ -124,7 +137,7 @@ TEST_CASE("editor: input after our batch is applied after the edit", "[editor]")
 TEST_CASE("editor: refusals send nothing", "[editor]") {
   EditRig r;
 
-  SECTION("paused") {
+  SECTION("paused, before any holding") {
     r.processor.pause(r.out);
     REQUIRE(r.apply(r.fix()) == ErrorCode::Paused);
   }
@@ -155,6 +168,7 @@ TEST_CASE("editor: refusals send nothing", "[editor]") {
     REQUIRE(r.buffer_is(U"teh "));
   }
   REQUIRE(r.injector.batches.empty());
+  REQUIRE(r.injector.released == r.injector.held);
 }
 
 TEST_CASE("editor: held keys", "[editor]") {
@@ -206,6 +220,90 @@ TEST_CASE("editor: a result too long for the buffer", "[editor]") {
   REQUIRE(r.reported(ResetReason::Overflow));
 }
 
+TEST_CASE("editor: keys that got in before holding began", "[editor][hold]") {
+  EditRig r;
+
+  SECTION("typed text is included in the edit") {
+    r.platform.next = {Translation::Kind::Text, U"x"};
+    r.injector.early = {key(vk::A)};
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Ok);
+    REQUIRE(r.buffer_is(U"the x"));
+    REQUIRE(r.injector.batches[0].size() == 20);
+    REQUIRE(r.reported_text());  // the user's key is still announced
+  }
+  SECTION("Backspace sends nothing") {
+    r.injector.early = {key(vk::Back)};
+    REQUIRE(r.apply(r.fix()) == ErrorCode::StaleEdit);
+    REQUIRE(r.injector.batches.empty());
+    REQUIRE(r.buffer_is(U"teh"));
+  }
+  SECTION("a click sends nothing") {
+    r.injector.early = {of_kind(EventKind::MouseDown)};
+    REQUIRE(r.apply(r.fix()) == ErrorCode::StaleEdit);
+    REQUIRE(r.injector.batches.empty());
+  }
+  SECTION("Ctrl going down sends nothing") {
+    r.injector.holding = [&] { r.platform.held.left_ctrl = true; };
+    r.injector.early = {key(vk::LControl)};
+    REQUIRE(r.apply(r.fix()) == ErrorCode::KeysHeld);
+    REQUIRE(r.injector.batches.empty());
+    REQUIRE(r.buffer_is(U"teh "));
+  }
+  REQUIRE(r.injector.released == r.injector.held);
+  REQUIRE(r.injector.held.size() == 1);
+}
+
+TEST_CASE("editor: added text can make the edit too long", "[editor][hold]") {
+  EditRig r({4, 500});
+  r.platform.next = {Translation::Kind::Text, U"x"};
+  r.injector.early = {key(vk::A)};
+  REQUIRE(r.apply(r.fix()) == ErrorCode::EditTooLong);
+  REQUIRE(r.injector.batches.empty());
+  REQUIRE(r.injector.released == r.injector.held);
+}
+
+TEST_CASE("editor: holding fails", "[editor][hold]") {
+  EditRig r;
+  ErrorCode expected = ErrorCode::Interrupted;
+  bool sends = false;
+
+  SECTION("the start marker never arrives") {
+    r.injector.starts = false;
+    expected = ErrorCode::InjectionFailed;
+  }
+  SECTION("holding ends before the edit is sent") {
+    r.injector.holding = [&] {
+      r.queue->push(marker(r.injector.held.back(), EventKind::HoldBroken));
+    };
+  }
+  SECTION("holding ends while the edit is on its way") {
+    r.injector.during = [&] {
+      r.queue->push(marker(r.injector.held.back(), EventKind::HoldBroken));
+    };
+    sends = true;
+  }
+  SECTION("the queue fills before holding begins") {
+    r.injector.holding = [&] {
+      for (int i = 0; i < 1025; ++i) r.queue->push(key(vk::A, kEditor, EventKind::KeyUp));
+    };
+  }
+
+  REQUIRE(r.apply(r.fix()) == expected);
+  REQUIRE(r.injector.batches.size() == (sends ? 1u : 0u));
+  REQUIRE(r.buffer_is(U""));
+  REQUIRE(r.reported(ResetReason::Interrupted));
+  REQUIRE(r.injector.released == r.injector.held);
+}
+
+TEST_CASE("editor: an earlier edit's broken hold is ignored", "[editor][hold]") {
+  EditRig r;
+  r.injector.holding = [&] {
+    r.queue->push(marker(static_cast<std::uint8_t>(r.injector.held.back() - 1),
+                         EventKind::HoldBroken));
+  };
+  REQUIRE(r.apply(r.fix()) == ErrorCode::Ok);
+}
+
 TEST_CASE("editor: interference", "[editor]") {
   EditRig r;
 
@@ -236,6 +334,7 @@ TEST_CASE("editor: interference", "[editor]") {
   REQUIRE(r.buffer_is(U""));
   REQUIRE(r.reported(ResetReason::Interrupted));
   REQUIRE_FALSE(r.reported_text());  // it would describe a buffer that is wrong
+  REQUIRE(r.injector.released == r.injector.held);
 }
 
 TEST_CASE("editor: harmless events around our batch", "[editor]") {
@@ -264,6 +363,7 @@ TEST_CASE("editor: failures", "[editor]") {
   REQUIRE(r.buffer_is(U""));
   REQUIRE(r.reported(ResetReason::Interrupted));
   REQUIRE(r.injector.clock - started <= 600);
+  REQUIRE(r.injector.released == r.injector.held);
 }
 
 TEST_CASE("editor: a late marker is ignored by the engine", "[editor]") {

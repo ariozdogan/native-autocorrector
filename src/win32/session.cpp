@@ -34,7 +34,7 @@ struct Running {
         processor({options.max_buffer, options.skip_password_fields}, denylist, system,
                   system, translator, system),
         engine(processor, queue, system, hooks),
-        injector(hooks.tag_base(), edit_done),
+        injector(hooks, edit_done),
         editor({options.max_edit_backspaces}, engine, processor, queue, system, injector) {}
 
   ~Running() {

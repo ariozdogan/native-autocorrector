@@ -3,11 +3,25 @@
 #include <vector>
 
 #include "core/injection_tag.hpp"
+#include "marker_key.hpp"
 
 namespace textlib::win32 {
 
-Win32Injector::Win32Injector(std::uintptr_t tag_base, HANDLE edit_done)
-    : tag_base_(tag_base), edit_done_(edit_done) {}
+Win32Injector::Win32Injector(HookThread& hooks, HANDLE edit_done)
+    : hooks_(hooks), tag_base_(hooks.tag_base()), edit_done_(edit_done) {}
+
+void Win32Injector::begin_hold(std::uint8_t edit_id) {
+  // The hooks swallow this key. If it never arrives, the editor times out.
+  INPUT marker{};
+  marker.type = INPUT_KEYBOARD;
+  marker.ki.wVk = kMarkerKey;
+  marker.ki.dwFlags = KEYEVENTF_KEYUP;
+  marker.ki.dwExtraInfo = core::make_tag(tag_base_, core::TagKind::EditStart, edit_id);
+  ResetEvent(edit_done_);
+  SendInput(1, &marker, sizeof(INPUT));
+}
+
+void Win32Injector::release_hold(std::uint8_t edit_id) { hooks_.release_hold(edit_id); }
 
 bool Win32Injector::send(std::span<const core::KeyStroke> strokes, std::uint8_t edit_id) {
   if (strokes.empty()) return true;
@@ -25,10 +39,12 @@ bool Win32Injector::send(std::span<const core::KeyStroke> strokes, std::uint8_t 
       key.dwFlags = KEYEVENTF_UNICODE;
     }
     if (!stroke.down) key.dwFlags |= KEYEVENTF_KEYUP;
-    key.dwExtraInfo = stroke.last ? core::marker_tag(tag_base_, edit_id) : tag_base_;
+    key.dwExtraInfo = stroke.last
+                          ? core::make_tag(tag_base_, core::TagKind::EditEnd, edit_id)
+                          : tag_base_;
   }
   ResetEvent(edit_done_);
-  // One call: Windows keeps other input from landing inside it.
+  // One call, so the batch stays together; the user's keys are held meanwhile.
   const auto count = static_cast<UINT>(inputs.size());
   const UINT sent = SendInput(count, inputs.data(), sizeof(INPUT));
   SecureZeroMemory(inputs.data(), inputs.size() * sizeof(INPUT));

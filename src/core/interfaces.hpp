@@ -66,11 +66,16 @@ class HookControl {
 class Injector {
  public:
   virtual ~Injector() = default;
+  // Asks for the user's keys to be held. An EditStarted event with `edit_id` is
+  // queued once they are; keys queued before it reached the program.
+  virtual void begin_hold(std::uint8_t edit_id) = 0;
+  // Replays held keys and stops holding. Does not wait.
+  virtual void release_hold(std::uint8_t edit_id) = 0;
   // Sends all strokes as one batch, so no other input can land inside it. The
   // stroke marked `last` carries `edit_id`, and an EditDone event with that
   // number is queued when it arrives. False if not every stroke was accepted.
   virtual bool send(std::span<const KeyStroke> strokes, std::uint8_t edit_id) = 0;
-  // Returns when an EditDone may have been queued, or after `timeout_ms`.
+  // Returns when a marker event may have been queued, or after `timeout_ms`.
   virtual void wait_for_input(std::uint32_t timeout_ms) = 0;
   virtual std::uint32_t now_ms() = 0;  // wrapping tick count
 };
