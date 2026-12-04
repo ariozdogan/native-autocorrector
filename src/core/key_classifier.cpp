@@ -20,7 +20,9 @@ bool is_text_key(std::uint16_t key) {
 }  // namespace
 
 KeyAction classify(const InputEvent& event, const ModifierState& modifiers) {
-  if (event.origin == Origin::Self || event.kind == EventKind::KeyUp) return ignore();
+  if (event.origin == Origin::Self) return ignore();
+  if (event.kind != EventKind::KeyDown && event.kind != EventKind::MouseDown)
+    return ignore();
   // Only the user's own input is captured.
   if (event.origin == Origin::OtherProgram) return reset(ResetReason::InjectedInput);
   if (event.kind == EventKind::MouseDown) return reset(ResetReason::MouseClick);

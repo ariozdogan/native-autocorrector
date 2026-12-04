@@ -3,7 +3,8 @@
 namespace textlib::core {
 
 void ModifierTracker::update(const InputEvent& event) {
-  if (event.origin == Origin::Self || event.kind == EventKind::MouseDown) return;
+  if (event.origin == Origin::Self) return;
+  if (event.kind != EventKind::KeyDown && event.kind != EventKind::KeyUp) return;
   const bool down = event.kind == EventKind::KeyDown;
   // Hooks report left/right codes; the generic ones can arrive when injected.
   constexpr std::uint16_t right_shift_scan = 0x36;

@@ -7,7 +7,16 @@
 
 namespace textlib::core {
 
-enum class EventKind : std::uint8_t { KeyDown, KeyUp, MouseDown };
+// The last three are notifications from the platform, queued with the input so
+// that they stay in order.
+enum class EventKind : std::uint8_t {
+  KeyDown,
+  KeyUp,
+  MouseDown,
+  FocusChanged,
+  SessionLocked,
+  SessionUnlocked,
+};
 
 enum class Origin : std::uint8_t {
   User,          // real hardware input

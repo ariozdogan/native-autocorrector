@@ -60,6 +60,21 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 - Replacement text uses `KEYEVENTF_UNICODE` (surrogate pairs = two events); deletion uses
   `VK_BACK`.
 
+## Event processing
+
+- `core::EventProcessor` owns the buffer, gate and modifier tracker; `core::Engine` is one
+  worker iteration (drain the queue, then the watchdog). Neither owns a thread.
+- Focus is the pair (window, focused control) and is rechecked on every key press.
+- Listener calls are collected as `core::Notification`s, to be delivered without locks.
+  While paused, text and routine resets are silent; the start of a denylist, password or
+  manual pause and a session lock are reported. Keys are never translated while paused.
+- Watchdog reinstalls back off from 2 s, doubling to 60 s, until the hooks deliver again.
+- Still to build (step 2b): the Win32 hook thread and platform interfaces, `Session`
+  (`apply_edit` returns `NotSupported` until injection exists; `deny_process` and
+  `allow_process` return `NotStarted` before `start()`; one running Session per process),
+  a placeholder translator returning empty text, and `examples/monitor`, which must show
+  only counts, states and reset reasons.
+
 ## Input policy
 
 - Only the user's own input is captured. Input injected by another program adds no text and

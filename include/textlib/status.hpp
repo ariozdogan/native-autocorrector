@@ -20,6 +20,7 @@ enum class ErrorCode {
   ConfigNotFound,    // a configured denylist file could not be read
   ConfigInvalid,     // a denylist file could not be parsed
   ConfigWriteFailed, // the user denylist file could not be saved
+  NotSupported,      // not available in this version
 };
 
 struct Status {

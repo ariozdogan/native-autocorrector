@@ -31,7 +31,10 @@ add_library(textlib STATIC
   src/textlib.cpp
   src/core/capture_gate.cpp
   src/core/denylist.cpp
+  src/core/denylist_store.cpp
   src/core/edit_planner.cpp
+  src/core/engine.cpp
+  src/core/event_processor.cpp
   src/core/hook_watchdog.cpp
   src/core/input_event.cpp
   src/core/key_classifier.cpp

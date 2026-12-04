@@ -17,7 +17,9 @@ namespace {
 
 struct FakeProcess : textlib::core::ForegroundProcess {
   std::optional<std::u32string> current;
-  std::optional<std::u32string> focused_process_name() override { return current; }
+  std::optional<std::u32string> process_name(textlib::core::WindowId) override {
+    return current;
+  }
 };
 
 struct Fixture {
@@ -30,7 +32,7 @@ struct Fixture {
 
   std::optional<ResetReason> focus(std::optional<std::u32string> name) {
     process.current = std::move(name);
-    return gate.focus_changed(process.focused_process_name());
+    return gate.focus_changed(process.process_name(1));
   }
 };
 

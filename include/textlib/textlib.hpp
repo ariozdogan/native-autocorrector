@@ -86,6 +86,13 @@ class Session {
     std::filesystem::path denylist_user;
   };
 
+  // Counts and states only, never text.
+  struct Stats {
+    std::uint64_t events = 0, text_keys = 0, backspaces = 0, resets = 0,
+                  hook_reinstalls = 0;
+    bool running = false, paused = false;
+  };
+
   explicit Session(Options options);
   Session() : Session(Options{}) {}
   ~Session();
@@ -113,6 +120,7 @@ class Session {
   void clear_buffer(ResetReason reason = ResetReason::Manual);
   void pause();
   void resume();
+  Stats stats() const;
 
   // Thread-safe. Changes apply at once and are saved to Options::denylist_user.
   Status deny_process(std::u32string_view exe);
