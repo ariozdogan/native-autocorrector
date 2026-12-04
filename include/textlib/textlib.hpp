@@ -1,7 +1,8 @@
 // textlib public API (v1).
 //
 // RULES: this header must never include <windows.h> or any Win32 header.
-// Session is declared but not implemented yet; see CLAUDE.md for the plan.
+// This version captures input but cannot yet translate keys into text or apply
+// edits; see CLAUDE.md.
 #pragma once
 
 #include <cstddef>
@@ -73,6 +74,9 @@ std::u16string to_utf16(std::u32string_view s);
 
 // --------------------------------------------------------------- session ---
 
+// Thread-safe. Only one Session per process can be running. All Listener calls
+// come from the worker thread. Do not destroy a Session from a callback; a
+// moved-from Session may only be destroyed or assigned to.
 class Session {
  public:
   struct Options {
@@ -102,15 +106,21 @@ class Session {
   Session& operator=(const Session&) = delete;
 
   // Installs the hooks on a dedicated thread and starts the worker thread.
+  // AlreadyStarted if this or another Session is running.
   Status start();
+  // Ignored when called from a Listener callback.
   void stop();
 
+  // Returns after any callback running on another thread has finished.
   // `listener` must outlive the session or be cleared with nullptr.
   void set_listener(Listener* listener);
 
   // Copy of the text before the caret, with its version.
   Snapshot snapshot() const;
 
+  // Not yet available: NotStarted before start(), otherwise the edit is checked
+  // and a valid one returns NotSupported.
+  //
   // Replaces [start, start+length) with `replacement` using backspaces and
   // SendInput, then retypes whatever followed the span. InvalidEdit if that
   // would type a control character or line break. Does not call the listener;
@@ -118,11 +128,14 @@ class Session {
   Status apply_edit(const Edit& edit);
 
   void clear_buffer(ResetReason reason = ResetReason::Manual);
+  // Also works before start(), so a session can start paused.
   void pause();
   void resume();
   Stats stats() const;
 
-  // Thread-safe. Changes apply at once and are saved to Options::denylist_user.
+  // Changes apply at once and are saved to Options::denylist_user. If saving
+  // fails (ConfigWriteFailed), a denial still applies but an allowance does not.
+  // NotStarted before start(); denied_processes() is then empty.
   Status deny_process(std::u32string_view exe);
   Status allow_process(std::u32string_view exe);
   std::vector<ProcessDenylist::Entry> denied_processes() const;

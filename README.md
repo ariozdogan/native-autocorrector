@@ -3,8 +3,8 @@
 A C++20 Windows library (name is a placeholder) that wraps the Win32 input APIs so a
 system-wide spellcheck/autocorrect tool can capture typed text and edit it.
 
-**Status:** skeleton only. The public header declares the API; the hook and injection are
-not implemented yet.
+**Status:** early. Input hooks, the buffer and the process denylist work; turning keys
+into characters and applying edits are not implemented yet.
 
 ## v1 scope
 
@@ -26,6 +26,11 @@ cmake --build --preset msvc-debug
 ctest --preset msvc-debug
 ```
 
+## Trying the hooks
+
+After building, run `build/msvc/examples/Debug/textlib_monitor.exe`. It shows counts,
+states and reset reasons, never text, and stops after five minutes.
+
 ## Privacy
 
 Typed text is kept in memory only, never logged or saved. See `CLAUDE.md` for details.
@@ -36,5 +41,5 @@ Typed text is kept in memory only, never logged or saved. See `CLAUDE.md` for de
 include/textlib/   public headers (no windows.h)
 src/               implementation (core/ is pure C++, win32/ is the only Win32 code)
 tests/             Catch2 unit tests
-examples/          demos (later)
+examples/          manual test programs
 ```

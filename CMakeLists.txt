@@ -38,10 +38,19 @@ add_library(textlib STATIC
   src/core/hook_watchdog.cpp
   src/core/input_event.cpp
   src/core/key_classifier.cpp
+  src/core/lock_state.cpp
   src/core/modifiers.cpp
   src/core/text_buffer.cpp
-  src/core/utf.cpp)
-target_include_directories(textlib PRIVATE "${generated_dir}")
+  src/core/utf.cpp
+  src/core/window_rules.cpp
+  src/win32/hook_thread.cpp
+  src/win32/session.cpp
+  src/win32/win32_system.cpp)
+target_include_directories(textlib PRIVATE "${generated_dir}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
+# Win32 settings stay private to the library; consumers never see windows.h.
+target_compile_definitions(textlib PRIVATE
+  UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+target_link_libraries(textlib PRIVATE user32 wtsapi32)
 add_library(textlib::textlib ALIAS textlib)
 target_include_directories(textlib PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)

@@ -1,4 +1,5 @@
 # Examples
 
-Empty for now. A console demo is added once the hook and injection are implemented.
-(No `CMakeLists.txt` here yet, so the root build skips this folder.)
+- `monitor`: manual test of the input hooks. Shows counts, paused state and reset
+  reasons, never keys, text or program names. Ctrl+C stops it; it also stops after five
+  minutes.

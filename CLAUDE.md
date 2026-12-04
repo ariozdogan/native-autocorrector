@@ -43,8 +43,9 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 ## Threading model
 
 - Hook thread: installs `WH_KEYBOARD_LL` and `WH_MOUSE_LL`, runs a `GetMessage` loop. The
-  callback reads the foreground window handle (`GetForegroundWindow`, nothing else), then
-  ONLY pushes an event onto a lock-free SPSC queue and returns. No allocation,
+  callback reads the foreground window handle (`GetForegroundWindow`, nothing else about
+  it) and the tick count, then ONLY pushes an event onto a lock-free SPSC queue, signals
+  the worker and returns. No allocation,
   translation, logging, buffer access, or `SendInput` inside the callback (the system
   removes slow hooks after `LowLevelHooksTimeout`).
 - Worker thread: drains the queue, translates keys (`ToUnicodeEx` with the foreground
@@ -69,11 +70,25 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
   While paused, text and routine resets are silent; the start of a denylist, password or
   manual pause and a session lock are reported. Keys are never translated while paused.
 - Watchdog reinstalls back off from 2 s, doubling to 60 s, until the hooks deliver again.
-- Still to build (step 2b): the Win32 hook thread and platform interfaces, `Session`
-  (`apply_edit` returns `NotSupported` until injection exists; `deny_process` and
-  `allow_process` return `NotStarted` before `start()`; one running Session per process),
-  a placeholder translator returning empty text, and `examples/monitor`, which must show
-  only counts, states and reset reasons.
+- `Session` (`src/win32/session.cpp`) runs one worker thread. Listener calls happen only
+  there, with no state lock held. Until injection exists `apply_edit` returns
+  `NotSupported`; until translation exists a placeholder translator returns empty text.
+- `apply_edit`, `deny_process` and `allow_process` return `NotStarted` when not running.
+  An unsaved denial still applies; an unsaved allowance does not.
+- One running Session per process.
+
+## Windows layer
+
+- `HookThread` is the queue's only producer: both hooks, focus events and lock and
+  sleep messages arrive on it. Its window is hidden but top-level (message-only windows
+  miss power broadcasts). Sleep counts as a lock (`core::LockState`).
+- `Win32System` never sends messages to other programs' windows. Every classic console
+  window is reported as `conhost.exe`; a Store app whose real process cannot be found is
+  unknown, so denied. Class and password rules live in `core/window_rules`.
+- `examples/monitor` shows only counts, states and reset reasons, and stops after five
+  minutes. Keep it that way.
+- Tests never install hooks. Real capture is checked by hand with the monitor.
+- To verify in step 3: Caps Lock state read from the worker thread may lag.
 
 ## Input policy
 

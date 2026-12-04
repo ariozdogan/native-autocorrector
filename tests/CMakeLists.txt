@@ -19,6 +19,9 @@ add_executable(textlib_tests
   test_event_processor.cpp
   test_input_queue.cpp
   test_keys.cpp
+  test_lock_state.cpp
+  test_session.cpp
+  test_window_rules.cpp
   test_text_buffer.cpp
   test_utf.cpp)
 target_compile_definitions(textlib_tests PRIVATE

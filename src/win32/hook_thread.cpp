@@ -1,0 +1,273 @@
+#include "hook_thread.hpp"
+
+#include <wtsapi32.h>
+
+#include <random>
+
+namespace textlib::win32 {
+namespace {
+
+constexpr UINT kStopMessage = WM_APP + 1;
+constexpr UINT kReinstallMessage = WM_APP + 2;
+constexpr wchar_t kWindowClass[] = L"textlib.hook_window";
+
+// Hook callbacks carry no context pointer, hence one instance per process.
+std::atomic<HookThread*> g_running{nullptr};
+
+// Random per run, so other programs cannot easily imitate our injected input.
+std::uintptr_t random_tag() {
+  std::random_device device;
+  std::uintptr_t tag = 0;
+  for (std::size_t i = 0; i < sizeof(tag) / 4; ++i)
+    tag = static_cast<std::uintptr_t>((static_cast<std::uint64_t>(tag) << 32) | device());
+  return tag != 0 ? tag : 1;
+}
+
+bool query_session_locked() {
+  WTSINFOEXW* info = nullptr;
+  DWORD bytes = 0;
+  if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION,
+                                   WTSSessionInfoEx,
+                                   reinterpret_cast<LPWSTR*>(&info), &bytes))
+    return false;  // lock notifications still arrive
+  // WTS_SESSIONSTATE_LOCK is 0 on Windows 10 and later.
+  const bool locked = bytes >= sizeof(WTSINFOEXW) && info->Level == 1 &&
+                      info->Data.WTSInfoExLevel1.SessionFlags == 0;
+  WTSFreeMemory(info);
+  return locked;
+}
+
+}  // namespace
+
+HookThread::HookThread(core::InputQueue& queue, HANDLE wake)
+    : queue_(queue), wake_(wake), own_tag_(random_tag()) {}
+
+HookThread::~HookThread() { stop(); }
+
+Status HookThread::start() {
+  HookThread* expected = nullptr;
+  if (!g_running.compare_exchange_strong(expected, this))
+    return {ErrorCode::AlreadyStarted};
+
+  const HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  if (ready == nullptr) {
+    g_running.store(nullptr);
+    return {ErrorCode::HookInstallFailed};
+  }
+  try {
+    thread_ = std::thread([this, ready] { run(ready); });
+  } catch (...) {
+    CloseHandle(ready);
+    g_running.store(nullptr);
+    return {ErrorCode::HookInstallFailed};
+  }
+  WaitForSingleObject(ready, INFINITE);
+  CloseHandle(ready);
+
+  if (!started_) {
+    thread_.join();
+    g_running.store(nullptr);
+    return {ErrorCode::HookInstallFailed};
+  }
+  return {};
+}
+
+void HookThread::stop() {
+  if (!thread_.joinable()) return;
+  // The message queue exists, so this only fails if it is momentarily full.
+  while (!PostThreadMessageW(thread_id_, kStopMessage, 0, 0)) Sleep(10);
+  thread_.join();
+  started_ = false;
+  g_running.store(nullptr);
+}
+
+bool HookThread::locked() const { return locked_.load(); }
+
+std::uint32_t HookThread::last_hook_event_ms() { return last_event_ms_.load(); }
+
+void HookThread::reinstall() {
+  if (!thread_.joinable()) return;
+  last_event_ms_.store(GetTickCount());
+  PostThreadMessageW(thread_id_, kReinstallMessage, 0, 0);
+}
+
+void HookThread::run(HANDLE ready) {
+  thread_id_ = GetCurrentThreadId();
+  MSG message;
+  PeekMessageW(&message, nullptr, WM_USER, WM_USER, PM_NOREMOVE);  // create the queue
+
+  started_ = install();
+  const bool running = started_;
+  SetEvent(ready);
+
+  if (running) {
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+      if (message.hwnd == nullptr && message.message == kStopMessage) break;
+      if (message.hwnd == nullptr && message.message == kReinstallMessage) {
+        uninstall_hooks();
+        install_hooks();  // on failure the watchdog tries again later
+        continue;
+      }
+      DispatchMessageW(&message);
+    }
+  }
+  uninstall();
+}
+
+bool HookThread::install() {
+  const HINSTANCE instance = GetModuleHandleW(nullptr);
+  WNDCLASSEXW window_class{};
+  window_class.cbSize = sizeof(window_class);
+  window_class.lpfnWndProc = &HookThread::window_proc;
+  window_class.hInstance = instance;
+  window_class.lpszClassName = kWindowClass;
+  if (!RegisterClassExW(&window_class)) return false;
+
+  // Hidden, but top-level: message-only windows miss power broadcasts.
+  window_ = CreateWindowExW(WS_EX_TOOLWINDOW, kWindowClass, L"", WS_POPUP, 0, 0, 0, 0,
+                            nullptr, nullptr, instance, nullptr);
+  if (window_ == nullptr) return false;
+
+  session_notifications_ =
+      WTSRegisterSessionNotification(window_, NOTIFY_FOR_THIS_SESSION) != FALSE;
+  if (!session_notifications_) return false;
+  power_ = RegisterSuspendResumeNotification(window_, DEVICE_NOTIFY_WINDOW_HANDLE);
+  if (power_ == nullptr) return false;
+
+  // Queried after registering, so no change can fall between the two.
+  lock_state_ = {};
+  lock_state_.set_session_locked(query_session_locked());
+  locked_.store(lock_state_.locked());
+
+  foreground_events_ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
+                                       nullptr, &HookThread::focus_proc, 0, 0,
+                                       WINEVENT_OUTOFCONTEXT);
+  focus_events_ = SetWinEventHook(EVENT_OBJECT_FOCUS, EVENT_OBJECT_FOCUS, nullptr,
+                                  &HookThread::focus_proc, 0, 0, WINEVENT_OUTOFCONTEXT);
+  if (foreground_events_ == nullptr || focus_events_ == nullptr) return false;
+
+  last_event_ms_.store(GetTickCount());
+  return install_hooks();
+}
+
+void HookThread::uninstall() {
+  uninstall_hooks();
+  if (focus_events_ != nullptr) UnhookWinEvent(focus_events_);
+  if (foreground_events_ != nullptr) UnhookWinEvent(foreground_events_);
+  if (power_ != nullptr) UnregisterSuspendResumeNotification(power_);
+  if (session_notifications_) WTSUnRegisterSessionNotification(window_);
+  if (window_ != nullptr) DestroyWindow(window_);
+  UnregisterClassW(kWindowClass, GetModuleHandleW(nullptr));
+  focus_events_ = foreground_events_ = nullptr;
+  power_ = nullptr;
+  session_notifications_ = false;
+  window_ = nullptr;
+}
+
+bool HookThread::install_hooks() {
+  const HINSTANCE instance = GetModuleHandleW(nullptr);
+  keyboard_ = SetWindowsHookExW(WH_KEYBOARD_LL, &HookThread::keyboard_proc, instance, 0);
+  mouse_ = SetWindowsHookExW(WH_MOUSE_LL, &HookThread::mouse_proc, instance, 0);
+  if (keyboard_ != nullptr && mouse_ != nullptr) return true;
+  uninstall_hooks();
+  return false;
+}
+
+void HookThread::uninstall_hooks() {
+  if (keyboard_ != nullptr) UnhookWindowsHookEx(keyboard_);
+  if (mouse_ != nullptr) UnhookWindowsHookEx(mouse_);
+  keyboard_ = mouse_ = nullptr;
+}
+
+void HookThread::push(const core::InputEvent& event) {
+  queue_.push(event);  // a full queue is remembered and handled by the worker
+  SetEvent(wake_);
+}
+
+void HookThread::push_kind(core::EventKind kind, HWND window) {
+  core::InputEvent event;
+  event.kind = kind;
+  event.time_ms = GetTickCount();
+  event.window = reinterpret_cast<std::uintptr_t>(window);
+  push(event);
+}
+
+void HookThread::apply(std::optional<core::EventKind> change) {
+  if (!change) return;
+  locked_.store(lock_state_.locked());
+  push_kind(*change, nullptr);
+}
+
+// Runs inside the system's input path: record, push and return. No allocation,
+// translation, logging, buffer access or SendInput here.
+LRESULT CALLBACK HookThread::keyboard_proc(int code, WPARAM wparam, LPARAM lparam) {
+  HookThread* self = g_running.load(std::memory_order_acquire);
+  if (code == HC_ACTION && self != nullptr) {
+    self->last_event_ms_.store(GetTickCount());
+    const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lparam);
+    core::InputEvent event;
+    event.kind = (wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN)
+                     ? core::EventKind::KeyDown
+                     : core::EventKind::KeyUp;
+    event.origin = core::origin_of((key.flags & LLKHF_INJECTED) != 0, key.dwExtraInfo,
+                                   self->own_tag_);
+    event.vk = static_cast<std::uint16_t>(key.vkCode);
+    event.scan = static_cast<std::uint16_t>(key.scanCode);
+    event.extended = (key.flags & LLKHF_EXTENDED) != 0;
+    event.time_ms = key.time;
+    event.window = reinterpret_cast<std::uintptr_t>(GetForegroundWindow());
+    self->push(event);
+  }
+  return CallNextHookEx(nullptr, code, wparam, lparam);
+}
+
+LRESULT CALLBACK HookThread::mouse_proc(int code, WPARAM wparam, LPARAM lparam) {
+  HookThread* self = g_running.load(std::memory_order_acquire);
+  if (code == HC_ACTION && self != nullptr) {
+    // Movement and scrolling only show the watchdog that the hooks are alive.
+    self->last_event_ms_.store(GetTickCount());
+    if (wparam == WM_LBUTTONDOWN || wparam == WM_RBUTTONDOWN ||
+        wparam == WM_MBUTTONDOWN || wparam == WM_XBUTTONDOWN) {
+      const auto& mouse = *reinterpret_cast<const MSLLHOOKSTRUCT*>(lparam);
+      core::InputEvent event;
+      event.kind = core::EventKind::MouseDown;
+      event.origin = core::origin_of((mouse.flags & LLMHF_INJECTED) != 0,
+                                     mouse.dwExtraInfo, self->own_tag_);
+      event.time_ms = mouse.time;
+      event.window = reinterpret_cast<std::uintptr_t>(GetForegroundWindow());
+      self->push(event);
+    }
+  }
+  return CallNextHookEx(nullptr, code, wparam, lparam);
+}
+
+LRESULT CALLBACK HookThread::window_proc(HWND window, UINT message, WPARAM wparam,
+                                         LPARAM lparam) {
+  HookThread* self = g_running.load(std::memory_order_acquire);
+  if (self != nullptr) {
+    if (message == WM_WTSSESSION_CHANGE) {
+      if (wparam == WTS_SESSION_LOCK)
+        self->apply(self->lock_state_.set_session_locked(true));
+      else if (wparam == WTS_SESSION_UNLOCK)
+        self->apply(self->lock_state_.set_session_locked(false));
+      return 0;
+    }
+    if (message == WM_POWERBROADCAST) {
+      if (wparam == PBT_APMSUSPEND)
+        self->apply(self->lock_state_.set_asleep(true));
+      else if (wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMRESUMESUSPEND)
+        self->apply(self->lock_state_.set_asleep(false));
+      return TRUE;
+    }
+  }
+  if (message == WM_CLOSE) return 0;  // only stop() ends this window
+  return DefWindowProcW(window, message, wparam, lparam);
+}
+
+void CALLBACK HookThread::focus_proc(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
+  HookThread* self = g_running.load(std::memory_order_acquire);
+  if (self != nullptr)
+    self->push_kind(core::EventKind::FocusChanged, GetForegroundWindow());
+}
+
+}  // namespace textlib::win32
