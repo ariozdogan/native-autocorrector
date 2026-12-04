@@ -36,7 +36,8 @@ struct PlanResult {
   EditPlan plan;  // meaningful only when status.ok()
 };
 
-// Checks, in order: version (StaleEdit), then range and the characters to be
+// Checks, in order: version (StaleEdit unless only text was appended since; the
+// appended text then counts as part of the tail), then range and the characters to be
 // typed (InvalidEdit). Control characters, line breaks and non-scalar values are
 // refused, in the replacement and in the retyped tail.
 // A no-op (length 0, empty replacement) plans nothing. No prefix trimming: the

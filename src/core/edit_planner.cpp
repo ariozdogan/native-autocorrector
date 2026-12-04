@@ -54,7 +54,7 @@ void EditPlan::wipe() noexcept {
 
 PlanResult plan_edit(const TextBuffer& buffer, const Edit& edit) {
   PlanResult result;
-  result.status = buffer.check_version(edit.buffer_version);
+  result.status = buffer.check_unchanged_since(edit.buffer_version);
   if (!result.status.ok()) return result;
 
   const auto before = buffer.view();

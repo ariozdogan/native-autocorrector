@@ -4,6 +4,8 @@
 
 #include <random>
 
+#include "core/injection_tag.hpp"
+
 namespace textlib::win32 {
 namespace {
 
@@ -20,7 +22,7 @@ std::uintptr_t random_tag() {
   std::uintptr_t tag = 0;
   for (std::size_t i = 0; i < sizeof(tag) / 4; ++i)
     tag = static_cast<std::uintptr_t>((static_cast<std::uint64_t>(tag) << 32) | device());
-  return tag != 0 ? tag : 1;
+  return tag;
 }
 
 bool query_session_locked() {
@@ -39,8 +41,11 @@ bool query_session_locked() {
 
 }  // namespace
 
-HookThread::HookThread(core::InputQueue& queue, HANDLE wake)
-    : queue_(queue), wake_(wake), own_tag_(random_tag()) {}
+HookThread::HookThread(core::InputQueue& queue, HANDLE wake, HANDLE edit_done)
+    : queue_(queue),
+      wake_(wake),
+      edit_done_(edit_done),
+      own_tag_(core::make_tag_base(random_tag())) {}
 
 HookThread::~HookThread() { stop(); }
 
@@ -82,6 +87,8 @@ void HookThread::stop() {
 }
 
 bool HookThread::locked() const { return locked_.load(); }
+
+std::uintptr_t HookThread::tag_base() const { return own_tag_; }
 
 std::uint32_t HookThread::last_hook_event_ms() { return last_event_ms_.load(); }
 
@@ -205,18 +212,31 @@ LRESULT CALLBACK HookThread::keyboard_proc(int code, WPARAM wparam, LPARAM lpara
   if (code == HC_ACTION && self != nullptr) {
     self->last_event_ms_.store(GetTickCount());
     const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lparam);
-    core::InputEvent event;
-    event.kind = (wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN)
-                     ? core::EventKind::KeyDown
-                     : core::EventKind::KeyUp;
-    event.origin = core::origin_of((key.flags & LLKHF_INJECTED) != 0, key.dwExtraInfo,
-                                   self->own_tag_);
-    event.vk = static_cast<std::uint16_t>(key.vkCode);
-    event.scan = static_cast<std::uint16_t>(key.scanCode);
-    event.extended = (key.flags & LLKHF_EXTENDED) != 0;
-    event.time_ms = key.time;
-    event.window = reinterpret_cast<std::uintptr_t>(GetForegroundWindow());
-    self->push(event);
+    const bool injected = (key.flags & LLKHF_INJECTED) != 0;
+    const core::TagInfo tag = core::read_tag(injected, key.dwExtraInfo, self->own_tag_);
+    if (tag.ours) {
+      // Our own edits are not queued, except the marker that ends each one.
+      if (tag.marker) {
+        core::InputEvent done;
+        done.kind = core::EventKind::EditDone;
+        done.origin = core::Origin::Self;
+        done.scan = *tag.marker;
+        self->push(done);
+        SetEvent(self->edit_done_);
+      }
+    } else {
+      core::InputEvent event;
+      event.kind = (wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN)
+                       ? core::EventKind::KeyDown
+                       : core::EventKind::KeyUp;
+      event.origin = core::origin_of(injected, key.dwExtraInfo, self->own_tag_);
+      event.vk = static_cast<std::uint16_t>(key.vkCode);
+      event.scan = static_cast<std::uint16_t>(key.scanCode);
+      event.extended = (key.flags & LLKHF_EXTENDED) != 0;
+      event.time_ms = key.time;
+      event.window = reinterpret_cast<std::uintptr_t>(GetForegroundWindow());
+      self->push(event);
+    }
   }
   return CallNextHookEx(nullptr, code, wparam, lparam);
 }

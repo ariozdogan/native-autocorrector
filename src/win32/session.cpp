@@ -8,9 +8,11 @@
 #include <utility>
 
 #include "core/denylist_store.hpp"
+#include "core/editor.hpp"
 #include "core/engine.hpp"
 #include "core/event_processor.hpp"
 #include "hook_thread.hpp"
+#include "injector.hpp"
 #include "key_translator.hpp"
 #include "win32_system.hpp"
 
@@ -24,13 +26,16 @@ thread_local const void* t_worker_of = nullptr;
 
 // Everything that exists only while a session runs.
 struct Running {
-  Running(const Session::Options& options, const ProcessDenylist& denylist, HANDLE wake)
-      : hooks(queue, wake),
+  Running(const Session::Options& options, const ProcessDenylist& denylist, HANDLE wake,
+          HANDLE edit_done)
+      : hooks(queue, wake, edit_done),
         system(hooks),
         translator(system),
         processor({options.max_buffer, options.skip_password_fields}, denylist, system,
                   system, translator, system),
-        engine(processor, queue, system, hooks) {}
+        engine(processor, queue, system, hooks),
+        injector(hooks.tag_base(), edit_done),
+        editor({options.max_edit_backspaces}, engine, processor, queue, system, injector) {}
 
   ~Running() {
     hooks.stop();
@@ -46,6 +51,8 @@ struct Running {
   win32::Win32Translator translator;
   core::EventProcessor processor;
   core::Engine engine;
+  win32::Win32Injector injector;
+  core::Editor editor;
 };
 
 }  // namespace
@@ -58,6 +65,7 @@ struct Session::Impl {
   ~Impl() {
     stop();
     if (wake != nullptr) CloseHandle(wake);
+    if (edit_done != nullptr) CloseHandle(edit_done);
   }
 
   bool on_worker() const { return t_worker_of == this; }
@@ -76,13 +84,15 @@ struct Session::Impl {
     const Status failed{ErrorCode::HookInstallFailed};
     if (wake == nullptr) wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (wake == nullptr) return failed;
+    if (edit_done == nullptr) edit_done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (edit_done == nullptr) return failed;
 
     try {
       {
         const std::lock_guard lock(state);
         denylist = std::move(loaded);
       }
-      auto next = std::make_unique<Running>(options, denylist, wake);
+      auto next = std::make_unique<Running>(options, denylist, wake, edit_done);
       if (const Status status = next->hooks.start(); !status.ok()) return status;
       {
         const std::lock_guard lock(state);
@@ -190,6 +200,7 @@ struct Session::Impl {
   std::thread worker;
   std::atomic<bool> quit{false};
   HANDLE wake = nullptr;
+  HANDLE edit_done = nullptr;
 
   mutable std::mutex state;
   ProcessDenylist denylist;
@@ -225,9 +236,18 @@ Snapshot Session::snapshot() const {
 Status Session::apply_edit(const Edit& edit) {
   const std::lock_guard lock(impl_->state);
   if (!impl_->running) return {ErrorCode::NotStarted};
-  const auto result = impl_->running->processor.plan(edit);
-  if (!result.status.ok()) return result.status;
-  return {ErrorCode::NotSupported};  // until injection exists
+  Status status{ErrorCode::InjectionFailed};
+  try {
+    status = impl_->running->editor.apply(edit, impl_->pending);
+  } catch (...) {
+    // Out of memory part way through: the buffer cannot be trusted.
+    try {
+      impl_->running->processor.clear(ResetReason::Interrupted, impl_->pending);
+    } catch (...) {
+    }
+  }
+  SetEvent(impl_->wake);  // to deliver notifications and handle what is queued
+  return status;
 }
 
 void Session::clear_buffer(ResetReason reason) {

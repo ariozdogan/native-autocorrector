@@ -54,6 +54,8 @@ void EventProcessor::initialize(Notifications& out) {
 
 void EventProcessor::process(const InputEvent& event, Notifications& out) {
   switch (event.kind) {
+    case EventKind::EditDone:  // meant for an Editor; a late one is meaningless
+      return;
     case EventKind::SessionLocked:
       if (locked_) return;
       locked_ = true;
@@ -138,6 +140,10 @@ void EventProcessor::events_lost(Notifications& out) {
   gate_.reset(ResetReason::EventsLost);
   if (!gate_.paused()) report_reset(ResetReason::EventsLost, out);
   // Only acts if the focus moved while events were being lost.
+  if (!locked_) check_focus(focus_probe_.foreground(), out);
+}
+
+void EventProcessor::refresh_focus(Notifications& out) {
   if (!locked_) check_focus(focus_probe_.foreground(), out);
 }
 

@@ -33,11 +33,14 @@ add_library(textlib STATIC
   src/core/denylist.cpp
   src/core/denylist_store.cpp
   src/core/edit_planner.cpp
+  src/core/editor.cpp
   src/core/engine.cpp
   src/core/event_processor.cpp
   src/core/hook_watchdog.cpp
+  src/core/injection_tag.cpp
   src/core/input_event.cpp
   src/core/key_classifier.cpp
+  src/core/key_sequence.cpp
   src/core/lock_state.cpp
   src/core/modifiers.cpp
   src/core/text_buffer.cpp
@@ -45,6 +48,7 @@ add_library(textlib STATIC
   src/core/utf.cpp
   src/core/window_rules.cpp
   src/win32/hook_thread.cpp
+  src/win32/injector.cpp
   src/win32/key_translator.cpp
   src/win32/session.cpp
   src/win32/win32_system.cpp)

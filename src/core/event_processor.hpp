@@ -68,6 +68,8 @@ class EventProcessor {
   void process(const InputEvent& event, Notifications& out);
   // The queue overflowed or the hooks were reinstalled.
   void events_lost(Notifications& out);
+  // Rechecks the foreground window now, without waiting for an event.
+  void refresh_focus(Notifications& out);
 
   void pause(Notifications& out);
   void resume();

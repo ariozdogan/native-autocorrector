@@ -21,6 +21,8 @@ enum class ErrorCode {
   ConfigInvalid,     // a denylist file could not be parsed
   ConfigWriteFailed, // the user denylist file could not be saved
   NotSupported,      // not available in this version
+  KeysHeld,          // Ctrl, Alt or Windows is down; nothing was sent
+  EditTooLong,       // more backspaces than Options::max_edit_backspaces
 };
 
 struct Status {

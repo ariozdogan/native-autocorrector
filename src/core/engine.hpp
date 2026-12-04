@@ -27,10 +27,12 @@ class Engine {
   // wrapping millisecond tick count.
   void step(std::uint32_t now_ms, Notifications& out);
 
+  // Processes everything queued.
+  void drain(Notifications& out);
+
   std::uint64_t reinstalls() const;
 
  private:
-  void drain(Notifications& out);
   void watch(std::uint32_t now_ms, Notifications& out);
 
   EventProcessor& processor_;

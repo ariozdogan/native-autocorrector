@@ -1,8 +1,7 @@
 // textlib public API (v1).
 //
 // RULES: this header must never include <windows.h> or any Win32 header.
-// This version captures English text only and cannot yet apply edits; see
-// CLAUDE.md.
+// This version captures English text only; see CLAUDE.md.
 #pragma once
 
 #include <cstddef>
@@ -83,6 +82,7 @@ class Session {
   struct Options {
     std::size_t max_buffer = 256;     // code points kept before the caret
     bool skip_password_fields = true; // clear and pause until focus changes
+    std::size_t max_edit_backspaces = 64;  // longest edit apply_edit will type
     // Empty: use the built-in copy of config/denylist.ini. If set but unreadable
     // or invalid, start() fails.
     std::filesystem::path denylist_defaults;
@@ -119,13 +119,22 @@ class Session {
   // Copy of the text before the caret, with its version.
   Snapshot snapshot() const;
 
-  // Not yet available: NotStarted before start(), otherwise the edit is checked
-  // and a valid one returns NotSupported.
+  // Replaces [start, start+length) with `replacement` in the focused program, by
+  // sending backspaces and then typing the replacement and whatever followed the
+  // span. Text typed since the edit's version is kept and retyped; any other
+  // change makes it StaleEdit. Waits up to half a second, and may be called from
+  // a Listener callback. Does not call the listener on success; use snapshot()
+  // for the new version.
   //
-  // Replaces [start, start+length) with `replacement` using backspaces and
-  // SendInput, then retypes whatever followed the span. InvalidEdit if that
-  // would type a control character or line break. Does not call the listener;
-  // use snapshot() for the new version.
+  // Nothing is sent on NotStarted, Paused, StaleEdit, InvalidEdit (span out of
+  // range, or it would type a control character or line break), EditTooLong or
+  // KeysHeld (Ctrl, Alt or Windows is down; try again later).
+  // Interrupted: input or a focus change got in ahead of the edit, which may
+  // have changed the wrong text. InjectionFailed: Windows refused the input or
+  // it was never seen to arrive. Both reset the buffer.
+  //
+  // Programs that change text themselves (autocomplete, autocorrect) can make an
+  // edit delete the wrong characters. This cannot be detected.
   Status apply_edit(const Edit& edit);
 
   void clear_buffer(ResetReason reason = ResetReason::Manual);

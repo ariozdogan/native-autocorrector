@@ -16,6 +16,7 @@ enum class EventKind : std::uint8_t {
   FocusChanged,
   SessionLocked,
   SessionUnlocked,
+  EditDone,  // the last event of our edit arrived; `scan` holds its number
 };
 
 enum class Origin : std::uint8_t {

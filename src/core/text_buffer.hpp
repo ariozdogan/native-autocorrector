@@ -43,6 +43,11 @@ class TextBuffer {
   // Ok if `planned_against` is the current version, otherwise StaleEdit.
   Status check_version(std::uint64_t planned_against) const;
 
+  // For edits planned earlier: also Ok if text has only been appended since
+  // `planned_against`, so offsets into the buffer still mean the same. Version 0
+  // (no version given) must match exactly.
+  Status check_unchanged_since(std::uint64_t planned_against) const;
+
   std::u32string_view view() const;
   std::size_t size() const;
   bool empty() const;
@@ -58,6 +63,7 @@ class TextBuffer {
   std::u32string storage_;  // always max_size long
   std::size_t size_ = 0;
   std::uint64_t version_ = 0;
+  std::uint64_t rewritten_at_ = 0;  // version after the last change but appending
 };
 
 }  // namespace textlib::core

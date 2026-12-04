@@ -20,8 +20,9 @@ namespace textlib::win32 {
 // producer. Only one HookThread per process can be running.
 class HookThread final : public core::HookControl {
  public:
-  // `queue` and `wake` (an event signalled after each push) must outlive this.
-  HookThread(core::InputQueue& queue, HANDLE wake);
+  // `queue`, `wake` (an event signalled after each push) and `edit_done` (also
+  // signalled when the end of an edit arrives) must outlive this.
+  HookThread(core::InputQueue& queue, HANDLE wake, HANDLE edit_done);
   ~HookThread() override;
   HookThread(const HookThread&) = delete;
   HookThread& operator=(const HookThread&) = delete;
@@ -32,6 +33,7 @@ class HookThread final : public core::HookControl {
   void stop();
 
   bool locked() const;  // session locked or asleep
+  std::uintptr_t tag_base() const;  // marks input this session injects
 
   std::uint32_t last_hook_event_ms() override;
   void reinstall() override;
@@ -55,6 +57,7 @@ class HookThread final : public core::HookControl {
 
   core::InputQueue& queue_;
   HANDLE wake_;
+  HANDLE edit_done_;
   std::uintptr_t own_tag_;
 
   std::thread thread_;

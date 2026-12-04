@@ -158,8 +158,24 @@ TEST_CASE("planner: stale edits", "[planner][stale]") {
 
   SECTION("a current edit is accepted") { REQUIRE(plan_edit(b, edit).status.ok()); }
 
-  SECTION("any later change makes it stale") {
-    SECTION("append") { b.append(U"d"); }
+  SECTION("text added since is retyped after the replacement") {
+    const std::size_t size = b.size();
+    b.append(U"d");
+    const auto r = plan_edit(b, edit);
+    REQUIRE(r.status.ok());
+    REQUIRE(r.plan.version == b.version());
+    REQUIRE(r.plan.backspaces == size + 1 - edit.start);
+    REQUIRE(r.plan.text.back() == U'd');
+    REQUIRE(commit_plan(b, r.plan).ok());
+  }
+
+  SECTION("a rewrite followed by added text is still stale") {
+    b.backspace();
+    b.append(U"d");
+    REQUIRE(plan_edit(b, edit).status.code == ErrorCode::StaleEdit);
+  }
+
+  SECTION("any other later change makes it stale") {
     SECTION("backspace") { b.backspace(); }
     SECTION("clear") { b.clear(); }
     SECTION("invalidate") { b.invalidate(); }

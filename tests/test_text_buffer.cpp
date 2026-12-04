@@ -203,3 +203,34 @@ TEST_CASE("buffer: removed text is zeroed", "[buffer][privacy]") {
     REQUIRE(all_zero(b.raw_storage()));
   }
 }
+
+TEST_CASE("buffer: unchanged apart from appends", "[buffer]") {
+  TextBuffer b(8);
+  b.append(U"ab");
+  const auto planned = b.version();
+  b.append(U"c");
+  b.append(U"d");
+
+  SECTION("appends keep earlier versions usable") {
+    REQUIRE(b.check_unchanged_since(planned).ok());
+    REQUIRE(b.check_unchanged_since(b.version()).ok());
+    REQUIRE(b.check_version(planned).code == ErrorCode::StaleEdit);
+  }
+  SECTION("any other change does not") {
+    SECTION("backspace") { b.backspace(); }
+    SECTION("replace") { b.replace_from(1, U"z"); }
+    SECTION("clear") { b.clear(); }
+    SECTION("invalidate") { b.invalidate(); }
+    SECTION("overflow") { b.append(U"123456789"); }
+    REQUIRE(b.check_unchanged_since(planned).code == ErrorCode::StaleEdit);
+    b.append(U"x");
+    REQUIRE(b.check_unchanged_since(planned).code == ErrorCode::StaleEdit);
+  }
+  SECTION("a version from the future is stale") {
+    REQUIRE(b.check_unchanged_since(b.version() + 1).code == ErrorCode::StaleEdit);
+  }
+  SECTION("version 0 must match exactly") {
+    REQUIRE(b.check_unchanged_since(0).code == ErrorCode::StaleEdit);
+    REQUIRE(TextBuffer(4).check_unchanged_since(0).ok());
+  }
+}

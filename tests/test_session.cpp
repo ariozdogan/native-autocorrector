@@ -43,6 +43,7 @@ TEST_CASE("session: before start", "[session]") {
   Session session;
   REQUIRE(idle(session));
   REQUIRE_FALSE(session.stats().paused);
+  REQUIRE(Session::Options{}.max_edit_backspaces == 64);
   REQUIRE(session.snapshot().text.empty());
   REQUIRE(session.snapshot().version == 0);
   REQUIRE(session.denied_processes().empty());

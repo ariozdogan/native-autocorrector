@@ -54,11 +54,22 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 
 ## Injection rules
 
-- All injected input carries a magic `dwExtraInfo` tag; the hook ignores tagged events.
-- Edits are a state machine (Idle -> Applying -> Idle). Real keys typed during an edit
-  are queued; if one interleaves with injected input, reset the buffer and return
-  `ErrorCode::Interrupted`. Stale edits (buffer generation changed) return `StaleEdit`.
-- Replacement text uses `KEYEVENTF_UNICODE` (surrogate pairs = two events); deletion uses
+- Injected input carries a per-run tag in `dwExtraInfo` (`core/injection_tag`). The hook
+  does not queue our events, except an `EditDone` marker, numbered, for the last event of
+  each edit.
+- `core::Editor` runs an edit on the caller's thread with the session's state lock held:
+  drain the queue, recheck focus, plan, refuse (`EditTooLong`, `KeysHeld` for Ctrl, Alt or
+  Win; Shift is allowed), send one `SendInput` batch, then wait up to 500 ms for the
+  marker. No delays between keys.
+- A key press (except Shift, Caps Lock and volume), click, focus change, lock or lost
+  event before the marker returns `Interrupted`; a refused or unseen batch returns
+  `InjectionFailed`. Both reset the buffer with `ResetReason::Interrupted`. Text notices
+  from that window are dropped.
+- Interference is detected, not prevented. Step 4b (needs its own approved design) will
+  briefly hold and replay the user's keys: end holding automatically after 200 ms, never
+  hold a key that cannot be replayed, no allocation in the callback. Mouse input is not
+  held.
+- Replacement text uses `KEYEVENTF_UNICODE` (surrogate pairs = two units); deletion uses
   `VK_BACK`.
 
 ## Event processing
@@ -71,8 +82,7 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
   manual pause and a session lock are reported. Keys are never translated while paused.
 - Watchdog reinstalls back off from 2 s, doubling to 60 s, until the hooks deliver again.
 - `Session` (`src/win32/session.cpp`) runs one worker thread. Listener calls happen only
-  there, with no state lock held. Until injection exists `apply_edit` returns
-  `NotSupported`.
+  there, with no state lock held.
 - `apply_edit`, `deny_process` and `allow_process` return `NotStarted` when not running.
   An unsaved denial still applies; an unsaved allowance does not.
 - One running Session per process.
@@ -88,9 +98,10 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 - `examples/monitor` shows only counts, states and reset reasons, and stops after five
   minutes. Keep it that way.
 - Tests never install hooks. Real capture is checked by hand with the monitor.
-- `examples` also builds two test windows from `src/win32/tools`: a password box, and a
-  typing check that compares the buffer with its own box and shows only match or differs
-  and lengths.
+- `examples` also builds test windows from `src/win32/tools`: a password box; a typing
+  check that compares the buffer with its own box and shows only match or differs and
+  lengths; and `autofix`, which fixes two fixed typos in its own box (other programs only
+  with `--anywhere`) and shows only counts and results.
 - To verify by hand: the initial and resynced Caps Lock state (`GetKeyState` off the
   hook thread may lag). If wrong, read it in the keyboard callback instead.
 
@@ -105,7 +116,8 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
   combination resets.
 - Limits: a Caps Lock turned off by Shift (a Windows option) is not tracked; apps that
   change text themselves (autocorrect, autocomplete, inserted brackets) make the buffer
-  wrong. Address the latter before applying edits.
+  wrong. An edit there can delete the wrong characters,
+  which is not detected.
 
 ## Input policy
 
@@ -125,7 +137,9 @@ unsupported (non-English) input, IME composition, password field, session lock, 
 
 ## Buffer versioning
 
-- Pending edits are tied to the buffer version; a version mismatch means `StaleEdit`.
+- Edits are tied to a buffer version. An older version is accepted only if text has just
+  been appended since (the appended text is retyped); any other change means `StaleEdit`.
+  Version 0 must match exactly. `commit_plan` requires the exact planned version.
 - `TextBuffer::backspace()` on an empty buffer returns `ErrorCode::BufferEmpty` and does
   NOT change the version.
 - The layer handling real keystrokes MUST call `TextBuffer::invalidate()` when that

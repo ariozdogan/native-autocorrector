@@ -68,7 +68,7 @@ Status CaptureGate::backspace() {
 
 Status CaptureGate::check_edit(std::uint64_t planned_against) const {
   if (paused()) return {ErrorCode::Paused};
-  return buffer_.check_version(planned_against);
+  return buffer_.check_unchanged_since(planned_against);
 }
 
 PlanResult CaptureGate::plan(const Edit& edit) const {

@@ -23,7 +23,7 @@ Status TextBuffer::append(std::u32string_view text) {
 Status TextBuffer::backspace() {
   if (size_ == 0) return {ErrorCode::BufferEmpty};
   wipe(--size_);
-  ++version_;
+  rewritten_at_ = ++version_;
   return {};
 }
 
@@ -38,22 +38,29 @@ Status TextBuffer::replace_from(std::size_t start, std::u32string_view text) {
   std::char_traits<char32_t>::move(storage_.data() + start, text.data(), text.size());
   size_ = start + text.size();
   wipe(size_);
-  ++version_;
+  rewritten_at_ = ++version_;
   return {};
 }
 
 Status TextBuffer::clear() {
   wipe(0);
   size_ = 0;
-  ++version_;
+  rewritten_at_ = ++version_;
   return {};
 }
 
-void TextBuffer::invalidate() { ++version_; }
+void TextBuffer::invalidate() { rewritten_at_ = ++version_; }
 
 Status TextBuffer::check_version(std::uint64_t planned_against) const {
   if (planned_against != version_) return {ErrorCode::StaleEdit};
   return {};
+}
+
+Status TextBuffer::check_unchanged_since(std::uint64_t planned_against) const {
+  const bool only_appended = planned_against != 0 && planned_against >= rewritten_at_ &&
+                             planned_against < version_;
+  if (only_appended) return {};
+  return check_version(planned_against);
 }
 
 std::u32string_view TextBuffer::view() const { return {storage_.data(), size_}; }

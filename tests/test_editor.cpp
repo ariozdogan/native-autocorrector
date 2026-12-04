@@ -1,0 +1,276 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <functional>
+#include <memory>
+#include <vector>
+
+#include "core/editor.hpp"
+#include "fake_platform.hpp"
+
+using namespace testsupport;
+using textlib::Edit;
+using textlib::ErrorCode;
+
+namespace {
+
+InputEvent marker(std::uint8_t id) {
+  auto e = of_kind(EventKind::EditDone);
+  e.origin = Origin::Self;
+  e.scan = id;
+  return e;
+}
+
+// Queues what the hooks would see around our batch.
+struct FakeInjector : Injector {
+  explicit FakeInjector(InputQueue& q) : queue(q) {}
+  InputQueue& queue;
+  bool accept = true;
+  bool arrives = true;
+  std::vector<InputEvent> before, after;  // around the marker
+  std::function<void()> during;
+  std::vector<std::vector<KeyStroke>> batches;
+  std::vector<std::uint8_t> ids;
+  std::uint32_t clock = 1000;
+
+  bool send(std::span<const KeyStroke> strokes, std::uint8_t id) override {
+    batches.emplace_back(strokes.begin(), strokes.end());
+    ids.push_back(id);
+    if (during) during();
+    for (const auto& e : before) queue.push(e);
+    if (accept && arrives) queue.push(marker(id));
+    for (const auto& e : after) queue.push(e);
+    return accept;
+  }
+  void wait_for_input(std::uint32_t timeout_ms) override {
+    clock += std::min<std::uint32_t>(timeout_ms, 50);
+  }
+  std::uint32_t now_ms() override { return clock; }
+};
+
+struct EditRig : Rig {
+  std::unique_ptr<InputQueue> queue = std::make_unique<InputQueue>();
+  Engine engine{processor, *queue, platform, platform};
+  FakeInjector injector{*queue};
+  Editor editor;
+  std::uint64_t version = 0;
+
+  explicit EditRig(Editor::Config config = {})
+      : editor(config, engine, processor, *queue, platform, injector) {
+    type(U"teh ");
+    version = processor.buffer().version();
+  }
+
+  Edit fix() const { return {0, 4, U"the ", version}; }
+  ErrorCode apply(const Edit& edit) {
+    out.clear();
+    return editor.apply(edit, out).code;
+  }
+  bool reported(ResetReason reason) const {
+    return std::any_of(out.begin(), out.end(), [&](const Notification& n) {
+      return n.type == Notification::Type::Reset && n.reason == reason;
+    });
+  }
+  bool reported_text() const {
+    return std::any_of(out.begin(), out.end(), [](const Notification& n) {
+      return n.type == Notification::Type::Text;
+    });
+  }
+};
+
+}  // namespace
+
+TEST_CASE("editor: a successful edit", "[editor]") {
+  EditRig r;
+  REQUIRE(r.apply(r.fix()) == ErrorCode::Ok);
+  REQUIRE(r.buffer_is(U"the "));
+  REQUIRE(r.processor.buffer().version() > r.version);
+  REQUIRE(r.injector.batches.size() == 1);
+  REQUIRE(r.injector.batches[0].size() == 16);  // 4 backspaces and 4 characters
+  REQUIRE(r.out.empty());                       // the listener is not called
+
+  SECTION("each edit has its own number") {
+    r.version = r.processor.buffer().version();
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Ok);
+    REQUIRE(r.injector.ids[0] != r.injector.ids[1]);
+  }
+}
+
+TEST_CASE("editor: text typed since the edit was planned", "[editor]") {
+  EditRig r;
+
+  SECTION("already processed") {
+    r.type(U"c");
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Ok);
+  }
+  SECTION("still waiting in the queue") {
+    r.platform.next = {Translation::Kind::Text, U"c"};
+    r.queue->push(key(vk::A));
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Ok);
+  }
+  REQUIRE(r.buffer_is(U"the c"));
+  REQUIRE(r.injector.batches[0].size() == 20);  // 5 backspaces and 5 characters
+}
+
+TEST_CASE("editor: input after our batch is applied after the edit", "[editor]") {
+  EditRig r;
+  r.platform.next = {Translation::Kind::Text, U"a"};
+  r.injector.after = {key(vk::A)};
+  REQUIRE(r.apply(r.fix()) == ErrorCode::Ok);
+  r.engine.drain(r.out);
+  REQUIRE(r.buffer_is(U"the a"));
+}
+
+TEST_CASE("editor: refusals send nothing", "[editor]") {
+  EditRig r;
+
+  SECTION("paused") {
+    r.processor.pause(r.out);
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Paused);
+  }
+  SECTION("stale") {
+    r.send(of_kind(EventKind::MouseDown));
+    REQUIRE(r.apply(r.fix()) == ErrorCode::StaleEdit);
+  }
+  SECTION("a click still waiting in the queue") {
+    r.queue->push(of_kind(EventKind::MouseDown));
+    REQUIRE(r.apply(r.fix()) == ErrorCode::StaleEdit);
+  }
+  SECTION("focus moved without an event yet") {
+    r.platform.current = kOther;
+    REQUIRE(r.apply(r.fix()) == ErrorCode::StaleEdit);
+    REQUIRE(r.reported(ResetReason::FocusChange));
+  }
+  SECTION("a denied program came forward") {
+    r.platform.current = kTerminal;
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Paused);
+  }
+  SECTION("a password box took focus") {
+    r.platform.controls[kEditor] = 11;
+    r.platform.passwords.insert(11);
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Paused);
+  }
+  SECTION("invalid") {
+    REQUIRE(r.apply({0, 4, U"a\n", r.version}) == ErrorCode::InvalidEdit);
+    REQUIRE(r.buffer_is(U"teh "));
+  }
+  REQUIRE(r.injector.batches.empty());
+}
+
+TEST_CASE("editor: held keys", "[editor]") {
+  EditRig r;
+
+  SECTION("Ctrl, Alt and Windows refuse and keep the buffer") {
+    bool ModifierState::*const held[] = {
+        &ModifierState::left_ctrl, &ModifierState::right_ctrl, &ModifierState::left_alt,
+        &ModifierState::right_alt, &ModifierState::left_win,  &ModifierState::right_win};
+    for (auto key_flag : held) {
+      r.platform.held = {};
+      r.platform.held.*key_flag = true;
+      REQUIRE(r.apply(r.fix()) == ErrorCode::KeysHeld);
+    }
+    REQUIRE(r.injector.batches.empty());
+    REQUIRE(r.buffer_is(U"teh "));
+    REQUIRE(r.processor.buffer().version() == r.version);
+  }
+  SECTION("Shift and Caps Lock are fine") {
+    r.platform.held.left_shift = r.platform.held.right_shift = true;
+    r.platform.held.caps_lock = true;
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Ok);
+  }
+}
+
+TEST_CASE("editor: length limit", "[editor]") {
+  EditRig r({4, 500});
+
+  SECTION("at the limit") { REQUIRE(r.apply(r.fix()) == ErrorCode::Ok); }
+  SECTION("over it, counting text added since") {
+    r.type(U"c");
+    REQUIRE(r.apply(r.fix()) == ErrorCode::EditTooLong);
+    REQUIRE(r.injector.batches.empty());
+    REQUIRE(r.buffer_is(U"teh c"));
+  }
+}
+
+TEST_CASE("editor: an edit that changes nothing", "[editor]") {
+  EditRig r;
+  REQUIRE(r.apply({4, 0, U"", r.version}) == ErrorCode::Ok);
+  REQUIRE(r.injector.batches.empty());
+  REQUIRE(r.buffer_is(U"teh "));
+}
+
+TEST_CASE("editor: a result too long for the buffer", "[editor]") {
+  EditRig r;
+  REQUIRE(r.apply({0, 4, std::u32string(300, U'x'), r.version}) == ErrorCode::Ok);
+  REQUIRE(r.buffer_is(U""));
+  REQUIRE(r.reported(ResetReason::Overflow));
+}
+
+TEST_CASE("editor: interference", "[editor]") {
+  EditRig r;
+
+  SECTION("a key") { r.injector.before = {key(vk::A)}; }
+  SECTION("Backspace") { r.injector.before = {key(vk::Back)}; }
+  SECTION("Ctrl going down") { r.injector.before = {key(vk::LControl)}; }
+  SECTION("a click") { r.injector.before = {of_kind(EventKind::MouseDown)}; }
+  SECTION("another program's input") {
+    auto e = key(vk::A);
+    e.origin = Origin::OtherProgram;
+    r.injector.before = {e};
+  }
+  SECTION("a screen lock") { r.injector.before = {of_kind(EventKind::SessionLocked)}; }
+  SECTION("a focus change") {
+    r.injector.during = [&] { r.platform.current = kOther; };
+    r.injector.before = {of_kind(EventKind::FocusChanged, kOther)};
+  }
+  SECTION("focus moved with no event") {
+    r.injector.during = [&] { r.platform.current = kOther; };
+  }
+  SECTION("a full queue") {
+    r.injector.during = [&] {
+      for (int i = 0; i < 1025; ++i) r.queue->push(key(vk::A, kEditor, EventKind::KeyUp));
+    };
+  }
+
+  REQUIRE(r.apply(r.fix()) == ErrorCode::Interrupted);
+  REQUIRE(r.buffer_is(U""));
+  REQUIRE(r.reported(ResetReason::Interrupted));
+  REQUIRE_FALSE(r.reported_text());  // it would describe a buffer that is wrong
+}
+
+TEST_CASE("editor: harmless events around our batch", "[editor]") {
+  EditRig r;
+  r.injector.before = {key(vk::LShift), key(vk::LShift, kEditor, EventKind::KeyUp),
+                       key(vk::A, kEditor, EventKind::KeyUp),
+                       of_kind(EventKind::FocusChanged)};
+  REQUIRE(r.apply(r.fix()) == ErrorCode::Ok);
+  REQUIRE(r.buffer_is(U"the "));
+}
+
+TEST_CASE("editor: failures", "[editor]") {
+  EditRig r;
+
+  SECTION("not all input accepted") { r.injector.accept = false; }
+  SECTION("never seen to arrive") { r.injector.arrives = false; }
+  SECTION("only an earlier edit's marker arrives") {
+    r.injector.arrives = false;
+    r.injector.during = [&] {
+      r.queue->push(marker(static_cast<std::uint8_t>(r.injector.ids.back() - 1)));
+    };
+  }
+
+  const auto started = r.injector.clock;
+  REQUIRE(r.apply(r.fix()) == ErrorCode::InjectionFailed);
+  REQUIRE(r.buffer_is(U""));
+  REQUIRE(r.reported(ResetReason::Interrupted));
+  REQUIRE(r.injector.clock - started <= 600);
+}
+
+TEST_CASE("editor: a late marker is ignored by the engine", "[editor]") {
+  EditRig r;
+  r.queue->push(marker(7));
+  r.out.clear();
+  r.engine.drain(r.out);
+  REQUIRE(r.out.empty());
+  REQUIRE(r.buffer_is(U"teh "));
+}

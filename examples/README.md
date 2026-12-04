@@ -7,3 +7,5 @@
   checking password detection with the monitor. Source: `src/win32/tools/`.
 - `textlib_typing_check`: a window that compares the library's buffer with its own text
   box, showing only match or differs and the lengths. Source: `src/win32/tools/`.
+- `textlib_autofix`: fixes "teh" and "adn" to try edits, in its own box unless started
+  with `--anywhere`; `--delay` waits a second first. Source: `src/win32/tools/`.

@@ -3,9 +3,11 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 
 #include "input_event.hpp"
+#include "key_sequence.hpp"
 #include "modifiers.hpp"
 
 namespace textlib::core {
@@ -59,6 +61,18 @@ class HookControl {
   virtual std::uint32_t last_hook_event_ms() = 0;
   // Afterwards last_hook_event_ms() reports the time of reinstalling.
   virtual void reinstall() = 0;
+};
+
+class Injector {
+ public:
+  virtual ~Injector() = default;
+  // Sends all strokes as one batch, so no other input can land inside it. The
+  // stroke marked `last` carries `edit_id`, and an EditDone event with that
+  // number is queued when it arrives. False if not every stroke was accepted.
+  virtual bool send(std::span<const KeyStroke> strokes, std::uint8_t edit_id) = 0;
+  // Returns when an EditDone may have been queued, or after `timeout_ms`.
+  virtual void wait_for_input(std::uint32_t timeout_ms) = 0;
+  virtual std::uint32_t now_ms() = 0;  // wrapping tick count
 };
 
 }  // namespace textlib::core
