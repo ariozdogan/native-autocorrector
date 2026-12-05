@@ -8,6 +8,10 @@ basic edits are implemented. Only English keyboard layouts and printable ASCII a
 captured. Keys typed during an edit are held briefly and replayed after it; a mouse click
 at that moment can still disturb it, which is reported.
 
+## Autocorrect program
+
+[autocorrect/](autocorrect/README.md) is a tray program built on the library.
+
 ## v1 scope
 
 - Capture typed text system-wide with a low-level keyboard hook
@@ -35,6 +39,10 @@ states and reset reasons, never text, and stops after five minutes.
 `textlib_typing_check.exe`, in the same folder, checks that captured text is correct, and
 `textlib_autofix.exe` tries edits.
 
+## Licence
+
+MIT. See [LICENSE](LICENSE).
+
 ## Privacy
 
 Typed text is kept in memory only, never logged or saved. See `CLAUDE.md` for details.
@@ -46,4 +54,5 @@ include/textlib/   public headers (no windows.h)
 src/               implementation (core/ is pure C++, win32/ is the only Win32 code)
 tests/             Catch2 unit tests
 examples/          manual test programs
+autocorrect/       the autocorrect program
 ```

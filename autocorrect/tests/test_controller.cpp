@@ -1,0 +1,191 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <vector>
+
+#include "app/controller.hpp"
+
+using namespace autocorrect;
+using textlib::Edit;
+using textlib::ErrorCode;
+using textlib::ResetReason;
+
+namespace {
+
+// Behaves like the library's buffer, with synthetic text.
+struct FakeTyping : Typing {
+  std::u32string text;
+  std::uint64_t version = 1;
+  ErrorCode result = ErrorCode::Ok;
+  std::u32string slips_in;  // typed just before our edit
+  std::vector<Edit> edits;
+
+  textlib::Status apply(const Edit& edit) override {
+    edits.push_back(edit);
+    if (result != ErrorCode::Ok) return {result};
+    text += slips_in;
+    version += slips_in.size();
+    slips_in.clear();
+    text.replace(edit.start, edit.length, edit.replacement);
+    ++version;
+    return {};
+  }
+  textlib::Snapshot snapshot() const override { return {text, version}; }
+};
+
+struct Rig {
+  TypoList list;
+  FakeTyping typing;
+  Controller controller{list, typing};
+
+  Rig() { list.load("teh -> the\nalot -> a lot\n"); }
+
+  void type(std::u32string_view s) {
+    for (char32_t c : s) {
+      typing.text += c;
+      ++typing.version;
+      const std::u32string copy = typing.text;
+      controller.on_text(std::u32string_view(&c, 1), copy, typing.version);
+    }
+  }
+  void backspace() {
+    if (!typing.text.empty()) typing.text.pop_back();
+    ++typing.version;
+    const std::u32string copy = typing.text;
+    controller.on_text({}, copy, typing.version);
+  }
+  void reset() {
+    typing.text.clear();
+    controller.on_reset(ResetReason::MouseClick, ++typing.version);
+  }
+  bool shows(std::u32string_view expected) const { return typing.text == expected; }
+};
+
+}  // namespace
+
+TEST_CASE("controller: corrects a finished word", "[controller]") {
+  Rig r;
+  r.type(U"in teh");
+  REQUIRE(r.typing.edits.empty());
+  r.type(U" ");
+  REQUIRE(r.shows(U"in the "));
+  REQUIRE(r.typing.edits.size() == 1);
+  REQUIRE(r.typing.edits[0].start == 3);
+  REQUIRE(r.typing.edits[0].length == 3);
+  REQUIRE(r.controller.counts().corrected == 1);
+  r.type(U"Alot, ");
+  REQUIRE(r.shows(U"in the A lot, "));
+}
+
+TEST_CASE("controller: nothing to do", "[controller]") {
+  Rig r;
+  SECTION("unlisted words") { r.type(U"hello there "); }
+  SECTION("backspace back onto a typo and a space") {
+    r.typing.text = U"teh x";
+    r.backspace();
+  }
+  SECTION("a notice with no text") {
+    r.controller.on_text({}, U"teh ", 100);
+  }
+  REQUIRE(r.typing.edits.empty());
+}
+
+TEST_CASE("controller: refused edits are dropped", "[controller]") {
+  Rig r;
+  for (auto code : {ErrorCode::StaleEdit, ErrorCode::KeysHeld, ErrorCode::Interrupted,
+                    ErrorCode::Paused}) {
+    r.reset();
+    r.typing.result = code;
+    r.type(U"teh ");
+    r.backspace();  // nothing to undo
+  }
+  REQUIRE(r.typing.edits.size() == 4);
+  REQUIRE(r.controller.counts().failed == 4);
+  REQUIRE(r.controller.counts().corrected == 0);
+}
+
+TEST_CASE("controller: notices older than our edit are ignored", "[controller]") {
+  Rig r;
+  r.type(U"teh ");
+  const auto edits = r.typing.edits.size();
+  // Delivered late: describes the buffer before the correction.
+  r.controller.on_text(U" ", U"teh ", r.typing.version - 1);
+  r.controller.on_reset(ResetReason::Navigation, r.typing.version - 1);
+  REQUIRE(r.typing.edits.size() == edits);
+  r.backspace();  // undo is still available
+  REQUIRE(r.shows(U"teh"));
+}
+
+TEST_CASE("controller: undo", "[controller][undo]") {
+  Rig r;
+
+  SECTION("Backspace restores what was typed") {
+    r.type(U"in Teh ");
+    r.backspace();
+    REQUIRE(r.shows(U"in Teh"));
+    REQUIRE(r.controller.counts().undone == 1);
+  }
+  SECTION("punctuation is kept") {
+    r.type(U"alot, ");
+    r.backspace();
+    REQUIRE(r.shows(U"alot,"));
+  }
+  SECTION("the restored word is not corrected again") {
+    r.type(U"teh ");
+    r.backspace();
+    r.type(U" next ");
+    REQUIRE(r.shows(U"teh next "));
+    r.type(U"teh ");  // but a new one is
+    REQUIRE(r.shows(U"teh next the "));
+  }
+  SECTION("deleting the restored word allows correction again") {
+    r.type(U"teh ");
+    r.backspace();
+    r.backspace();
+    r.type(U"h ");
+    REQUIRE(r.shows(U"the "));
+  }
+  SECTION("a second Backspace just deletes") {
+    r.type(U"teh ");
+    r.backspace();
+    r.backspace();
+    REQUIRE(r.shows(U"te"));
+    REQUIRE(r.controller.counts().undone == 1);
+  }
+  SECTION("not after more typing") {
+    r.type(U"teh x");
+    r.backspace();
+    REQUIRE(r.shows(U"the "));
+    r.backspace();
+    REQUIRE(r.shows(U"the"));
+    REQUIRE(r.controller.counts().undone == 0);
+  }
+  SECTION("not after a reset") {
+    r.type(U"teh ");
+    r.reset();
+    r.typing.text = U"the ";
+    r.backspace();
+    REQUIRE(r.shows(U"the"));
+  }
+  SECTION("not if typing slipped in ahead of the correction") {
+    r.typing.slips_in = U"x";
+    r.type(U"teh ");
+    REQUIRE(r.shows(U"the x"));
+    r.backspace();
+    REQUIRE(r.shows(U"the "));
+    REQUIRE(r.controller.counts().undone == 0);
+  }
+}
+
+TEST_CASE("controller: ignoring the last undone word", "[controller][undo]") {
+  Rig r;
+  REQUIRE_FALSE(r.controller.ignore_last_undone());
+  r.type(U"Teh ");
+  REQUIRE_FALSE(r.controller.ignore_last_undone());  // corrected, not undone
+  r.backspace();
+  r.reset();
+  REQUIRE(r.controller.ignore_last_undone() == std::u32string(U"teh"));
+  REQUIRE_FALSE(r.controller.ignore_last_undone());
+  r.type(U"teh ");
+  REQUIRE(r.shows(U"teh "));
+}

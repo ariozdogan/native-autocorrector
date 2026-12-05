@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(TEXTLIB_BUILD_TESTS "Build unit tests" ON)
 option(TEXTLIB_BUILD_EXAMPLES "Build examples" ON)
+option(TEXTLIB_BUILD_AUTOCORRECT "Build the autocorrect program" ON)
 
 # Shared warning/encoding flags, applied per target via textlib_set_options().
 function(textlib_set_options target)
@@ -71,4 +72,8 @@ endif()
 
 if(TEXTLIB_BUILD_EXAMPLES AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/CMakeLists.txt")
   add_subdirectory(examples)
+endif()
+
+if(TEXTLIB_BUILD_AUTOCORRECT)
+  add_subdirectory(autocorrect)
 endif()

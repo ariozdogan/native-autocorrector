@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 C++20 Windows library `textlib` (placeholder name): captures typed text system-wide and
-edits it, for a spellcheck/autocorrect tool. See README.md for scope.
+edits it. `autocorrect/` holds the program built on it. See README.md for scope. Open
+source under MIT; one repository for both.
 
 ## Git rules (strict)
 
@@ -183,6 +184,21 @@ unsupported (non-English) input, IME composition, password field, session lock, 
 UIPI (no input to/from elevated windows), no password detection in browsers/UWP without UIA,
 IME composition invisible, grapheme-vs-codepoint backspace differences, paste/voice/emoji
 panel change text without key events.
+
+## Autocorrect program (`autocorrect/`)
+
+- Uses only textlib's public header; textlib never depends on it. `corrector/` has no
+  Windows and no textlib; `app/` has the logic; only `app/win32` may include `windows.h`.
+- Corrects after Space only, lower-case or capitalised words. Backspace immediately after
+  a correction undoes it; that occurrence is then left alone. Notices no newer than our
+  own edit are ignored.
+- The privacy rules apply. Typed words are wiped; the only write is a word the user asks
+  to ignore. No logs.
+- `data/typos.txt` was written for this project and is embedded at build time. Never list
+  a real word as a typo. Do not copy lists or data without checking their terms.
+- Machine learning (later): train in Python, run in C++, only on public or generated data,
+  never on the user's typing. The Aalto keystroke data is research/non-commercial only;
+  decide before publishing a model trained on it.
 
 ## Testing
 
