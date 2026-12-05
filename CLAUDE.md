@@ -201,9 +201,13 @@ panel change text without key events.
   capitalised), then guessing (lower-case only). Backspace immediately after a correction
   undoes it, and that word is then ignored until the program exits. Notices no newer
   than our own edit are ignored.
-- Guessing (`corrector/guess`): only words in no list, 4 to 24 letters, one slip (swap,
-  missing, extra, neighbouring QWERTY key); the best candidate must score 10 times the
-  next. Rerun `autocorrect_evaluate` before and after changing weights or rules.
+- Guessing (`corrector/noisy_channel`): a noisy channel model, P(word) from the counts
+  times P(typed | word) for one slip (swap, missing, extra, wrong letter), against an
+  "unknown real word" hypothesis from a letter-trigram model. Only words in no list, 4
+  to 24 letters; the best needs a 0.90 share. Parameters are set by hand: nothing is
+  fitted to unlicensed or user data. Choose settings with `autocorrect_evaluate` on the
+  tuning half only; run `--final` to report, never to tune, and never tune against
+  `tools/unchanged_final.txt` or copy either unchanged list into `leave_alone.txt`.
 - The privacy rules apply. Typed words are wiped; the only write is a word the user asks
   to ignore. No logs.
 - `data/typos.txt` was written for this project and is embedded at build time. Never list

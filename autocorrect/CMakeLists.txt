@@ -14,7 +14,7 @@ file(CONFIGURE OUTPUT "${generated_dir}/builtin_typos.inc"
 add_library(autocorrect_corrector STATIC
   corrector/corrector.cpp
   corrector/dictionary.cpp
-  corrector/guess.cpp
+  corrector/noisy_channel.cpp
   corrector/typo_list.cpp)
 target_include_directories(autocorrect_corrector PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 textlib_set_options(autocorrect_corrector)
@@ -35,7 +35,8 @@ add_executable(autocorrect_evaluate tools/evaluate.cpp)
 target_link_libraries(autocorrect_evaluate PRIVATE autocorrect_logic)
 target_compile_definitions(autocorrect_evaluate PRIVATE
   AUTOCORRECT_WORDS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/words"
-  AUTOCORRECT_UNCHANGED="${CMAKE_CURRENT_SOURCE_DIR}/tools/unchanged_words.txt")
+  AUTOCORRECT_UNCHANGED="${CMAKE_CURRENT_SOURCE_DIR}/tools/unchanged_words.txt"
+  AUTOCORRECT_UNCHANGED_FINAL="${CMAKE_CURRENT_SOURCE_DIR}/tools/unchanged_final.txt")
 textlib_set_options(autocorrect_evaluate)
 
 if(WIN32)

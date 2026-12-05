@@ -1,0 +1,22 @@
+# Words that guessing should leave as they are, kept for the final measurement:
+# no setting is chosen against this list. Written for this project, before the
+# noisy channel was measured, and not copied into leave_alone.txt.
+
+# tech
+unittest mypy eslint webkit chromium makefile lambdas getter setter mixin iterable
+stacktrace segfault bytecode opcode hashmap multithread postgresql mongodb
+memcached prometheus grafana jenkins gitlab bitbucket homebrew pipenv virtualenv
+pytorch tensorflow jupyter matplotlib seaborn flask django laravel nextjs
+
+# chat
+ofc rly srsly tmrw tonite sup wassup hbu ily ikr jk idc glhf gg noob pwned
+cringey vibin chillin sooo yass mhm welp oof
+
+# names
+adaeze bjorn chiara dmitri esperanza finnley gwendolyn hiroshi imani jaylen
+katarzyna lakshmi mikael nasra orion priyanka ronan sinead thaddeus uchenna
+viktor wren xiomara yosef zainab baran ceyda efe irmak tolga
+
+# brands
+asana trello airtable hubspot salesforce zendesk mailchimp squarespace
+wordpress cloudflare vercel netlify heroku soundcloud bandcamp twitch

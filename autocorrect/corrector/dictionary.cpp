@@ -102,6 +102,12 @@ std::uint64_t Dictionary::weight(std::string_view lower) const {
   return it != words_.end() && it->second.suggestable ? it->second.count : 0;
 }
 
+std::uint64_t Dictionary::total_count() const {
+  std::uint64_t total = 0;
+  for (const auto& [word, entry] : words_) total += entry.count;
+  return total;
+}
+
 std::size_t Dictionary::size() const { return words_.size(); }
 
 }  // namespace autocorrect

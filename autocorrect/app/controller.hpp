@@ -11,7 +11,7 @@
 
 #include <textlib/textlib.hpp>
 
-#include "corrector/dictionary.hpp"
+#include "corrector/noisy_channel.hpp"
 #include "corrector/typo_list.hpp"
 
 namespace autocorrect {
@@ -34,9 +34,9 @@ struct Counts {
 // Thread-safe: textlib calls the listener on its own thread.
 class Controller final : public textlib::Listener {
  public:
-  // All must outlive the controller. Without a dictionary only listed typos are
+  // All must outlive the controller. Without a channel only listed typos are
   // fixed.
-  Controller(TypoList& typos, Typing& typing, const Dictionary* words = nullptr);
+  Controller(TypoList& typos, Typing& typing, const NoisyChannel* channel = nullptr);
   ~Controller() override;
 
   void on_text(std::u32string_view appended, std::u32string_view buffer,
@@ -47,7 +47,7 @@ class Controller final : public textlib::Listener {
   // so that it can be saved. nullopt if there is none.
   std::optional<std::u32string> ignore_last_undone();
   Counts counts() const;
-  // Whether unlisted typos are guessed. On from the start if there is a dictionary.
+  // Whether unlisted typos are guessed. On from the start if there is a channel.
   void set_guessing(bool on);
   bool guessing() const;
 
@@ -65,7 +65,7 @@ class Controller final : public textlib::Listener {
 
   TypoList& typos_;
   Typing& typing_;
-  const Dictionary* words_;
+  const NoisyChannel* channel_;
   bool guessing_;
   mutable std::mutex mutex_;
   std::optional<Applied> applied_;

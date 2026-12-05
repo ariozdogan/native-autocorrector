@@ -3,8 +3,6 @@
 #include <algorithm>
 #include <utility>
 
-#include "guess.hpp"
-
 namespace autocorrect {
 namespace {
 
@@ -39,7 +37,7 @@ std::u32string lower(std::u32string_view word) {
 }
 
 std::optional<Correction> correct(std::u32string_view text, const TypoList& typos,
-                                  const Dictionary* words) {
+                                  const NoisyChannel* channel) {
   const auto word = finished_word(text);
   if (!word) return std::nullopt;
   const auto original = text.substr(word->start, word->length);
@@ -53,9 +51,9 @@ std::optional<Correction> correct(std::u32string_view text, const TypoList& typo
       capital = is_upper(original.front()) &&
                 original.substr(1) == std::u32string_view(folded).substr(1);
       if (!capital) fix.reset();  // all capitals or mixed: probably deliberate
-    } else if (!fix && as_typed && words != nullptr) {
+    } else if (!fix && as_typed && channel != nullptr) {
       // Unlisted capitalised words are often names, so they are never guessed.
-      fix = guess(folded, *words);
+      fix = channel->guess(folded);
     }
   }
   wipe(folded);

@@ -194,7 +194,8 @@ Dictionary words() {
 
 struct GuessRig : Rig {
   Dictionary dictionary = words();
-  Controller guesser{list, typing, &dictionary};
+  NoisyChannel channel{dictionary};
+  Controller guesser{list, typing, &channel};
 
   void type(std::u32string_view s) {
     for (char32_t c : s) {

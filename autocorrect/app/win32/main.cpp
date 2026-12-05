@@ -6,6 +6,7 @@
 #include <shellapi.h>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include <textlib/textlib.hpp>
@@ -195,13 +196,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
   if (!app.has_words)
     warn(nullptr, L"The word lists could not be read, so only listed typos are fixed.");
 
+  std::optional<autocorrect::NoisyChannel> channel;
+  if (app.has_words) channel.emplace(words);
+
   textlib::Session::Options options;
   options.denylist_extra = autocorrect::denied_programs();
   if (!app.folder.empty()) options.denylist_user = app.folder / L"denylist.ini";
   textlib::Session session(options);
   SessionTyping typing(session);
-  autocorrect::Controller controller(typos, typing,
-                                     app.has_words ? &words : nullptr);
+  autocorrect::Controller controller(typos, typing, channel ? &*channel : nullptr);
   app.session = &session;
   app.controller = &controller;
 

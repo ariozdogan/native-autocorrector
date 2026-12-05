@@ -59,3 +59,17 @@ TEST_CASE("dictionary: long and non-ASCII words", "[dictionary]") {
   REQUIRE_FALSE(d.known(U"café"));
   REQUIRE_FALSE(d.known(U""));
 }
+
+TEST_CASE("dictionary: totals and suggestions", "[dictionary]") {
+  Dictionary d;
+  REQUIRE(d.load_frequencies("house 50\nhose 20\n"));
+  REQUIRE(d.load_words("house\nrare\n", true));
+  REQUIRE(d.total_count() == 70);
+  std::size_t offered = 0;
+  d.for_each_suggestion([&](std::string_view word, std::uint64_t count) {
+    ++offered;
+    REQUIRE(word == "house");
+    REQUIRE(count == 50);
+  });
+  REQUIRE(offered == 1);
+}

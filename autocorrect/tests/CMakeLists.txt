@@ -7,7 +7,7 @@ add_executable(autocorrect_tests
   test_controller.cpp
   test_corrector.cpp
   test_dictionary.cpp
-  test_guess.cpp
+  test_noisy_channel.cpp
   test_settings.cpp
   test_typo_list.cpp)
 target_link_libraries(autocorrect_tests PRIVATE autocorrect_logic Catch2::Catch2WithMain)

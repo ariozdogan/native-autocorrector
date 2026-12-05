@@ -1,8 +1,8 @@
 # autocorrect
 
 A Windows tray program that fixes common typing mistakes as you type, built on `textlib`.
-It uses a list of known typos and word lists to guess others; there is no machine learning
-yet.
+It uses a list of known typos, and a noisy channel model over word lists to guess others;
+there is no machine learning yet.
 
 ## Run it
 
@@ -14,15 +14,25 @@ notification area; click it for the menu.
 When you press Space after a word:
 
 1. A listed typo is replaced (`teh ` becomes `the `), in lower case or capitalised.
-2. Otherwise, an unknown lower-case word of 4 to 24 letters is guessed, if one likely
-   word is a single slip away: two letters swapped, one missing, one extra, or a
-   neighbouring key. If no candidate clearly wins, it is left alone.
+2. Otherwise, an unknown lower-case word of 4 to 24 letters may be guessed (see below).
 
 Press Backspace straight away to get your own spelling back; that word is then left alone
 until the program exits.
 
 Menu: pause or resume, switch guessing off, always ignore the last undone word, open the
 settings folder, quit.
+
+## How guessing works
+
+Each word one slip away (two letters swapped, one missing, one extra or one wrong) is
+scored as how common it is, times how likely it is to come out as what was typed. The
+chance of each slip depends on its kind and on the keyboard: neighbouring keys, vowel
+mix-ups and doubled letters are likelier. One more explanation competes with them: that
+you typed a real word the lists lack, judged by how word-like its letters are. The best
+candidate is used only if its share of the probability is at least 90%.
+
+The probabilities are set by hand (`corrector/noisy_channel`); nothing is learned from
+typing data. The previous word is not taken into account.
 
 ## Your files
 
@@ -52,29 +62,21 @@ only listed typos are fixed. Their terms are in
 
 ## Measuring
 
-`autocorrect_evaluate` (built with the program) reports how many typos are fixed, wrongly
-changed or left. With the current lists and rules:
+`autocorrect_evaluate` (built with the program) reports how often the intended word ranks
+first or in the top three, and how many typos are fixed, wrongly changed or left. The
+data is split in two: settings are chosen on the tuning half, and `--final` measures the
+other. `--sweep` compares settings on the tuning half. On the final half:
 
-| Test | Fixed | Wrongly changed |
-|---|---|---|
-| 4,000 made-up typos | 80.2% | 0.5% |
-| 1,664 one-slip spelling errors (Roger Mitton's Wikipedia and Aspell files) | 82.6% | 2.9% |
-| 109 words that should stay (names, slang, tech, brands) | | 11.9% |
+| Test | Ranked first | Fixed | Wrongly changed |
+|---|---|---|---|
+| 4,000 made-up typos | 95.1% | 78.6% | 0.3% |
+| 1,087 one-slip spelling errors (half of Roger Mitton's Wikipedia and Aspell files) | 89.9% | 75.1% | 2.9% |
+| 107 words that should stay (names, slang, tech, brands) | | | 8.4% |
 
-The made-up typos use the same kinds of slip the program looks for, and the rules were
-chosen with similar tests, so expect worse in real use. Mitton's files are not included;
-pass a copy as the program's argument.
-
-## Notepad is left alone
-
-Windows 11 Notepad's own spell check and autocorrect damage corrections made while they
-are on, so Notepad is denied by default. If you turn both off in Notepad's settings, you
-can allow it by putting this in `denylist.ini` in the settings folder and restarting:
-
-```
-[remove]
-notepad.exe
-```
+These figures are for guessing alone, except the last row. The made-up typos use the same
+kinds of slip the program looks for, and the design was first tried on all of the
+spelling errors, so expect worse in real use. Mitton's files are not included; pass a
+copy as the program's argument.
 
 ## Limits
 

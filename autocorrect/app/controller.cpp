@@ -6,12 +6,12 @@
 
 namespace autocorrect {
 
-Controller::Controller(TypoList& typos, Typing& typing, const Dictionary* words)
-    : typos_(typos), typing_(typing), words_(words), guessing_(words != nullptr) {}
+Controller::Controller(TypoList& typos, Typing& typing, const NoisyChannel* channel)
+    : typos_(typos), typing_(typing), channel_(channel), guessing_(channel != nullptr) {}
 
 void Controller::set_guessing(bool on) {
   const std::lock_guard lock(mutex_);
-  guessing_ = on && words_ != nullptr;
+  guessing_ = on && channel_ != nullptr;
 }
 
 bool Controller::guessing() const {
@@ -86,7 +86,7 @@ void Controller::backspaced(std::u32string_view buffer, std::uint64_t version) {
 
 void Controller::typed(std::u32string_view buffer, std::uint64_t version) {
   forget_applied();
-  auto correction = correct(buffer, typos_, guessing_ ? words_ : nullptr);
+  auto correction = correct(buffer, typos_, guessing_ ? channel_ : nullptr);
   if (!correction) return;
 
   std::u32string expected(buffer);

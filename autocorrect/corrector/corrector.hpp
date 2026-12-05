@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-#include "dictionary.hpp"
+#include "noisy_channel.hpp"
 #include "typo_list.hpp"
 
 namespace autocorrect {
@@ -33,9 +33,9 @@ struct Correction {
 };
 
 // Ignored words are left alone. Listed typos are fixed in lower case or with just
-// a leading capital. With a dictionary, unlisted lower-case words are guessed.
+// a leading capital. With a channel, unlisted lower-case words are guessed.
 std::optional<Correction> correct(std::u32string_view text, const TypoList& typos,
-                                  const Dictionary* words = nullptr);
+                                  const NoisyChannel* channel = nullptr);
 
 // Zeroes and empties a string that held typed text.
 void wipe(std::u32string& text) noexcept;

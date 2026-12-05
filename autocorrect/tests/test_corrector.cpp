@@ -81,7 +81,8 @@ Dictionary small_dictionary() {
 }  // namespace
 
 TEST_CASE("correct: with a dictionary", "[correct][guess]") {
-  const Dictionary d = small_dictionary();
+  const Dictionary words = small_dictionary();
+  const NoisyChannel d(words);
   TypoList t = list();
 
   SECTION("guesses an unlisted lower-case word") {

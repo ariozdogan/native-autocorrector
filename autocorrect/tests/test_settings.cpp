@@ -9,7 +9,7 @@
 
 #include "app/settings.hpp"
 #include "corrector/corrector.hpp"
-#include "corrector/guess.hpp"
+#include "corrector/noisy_channel.hpp"
 
 namespace fs = std::filesystem;
 using namespace autocorrect;
@@ -139,12 +139,14 @@ TEST_CASE("settings: the shipped word lists", "[settings][words]") {
   REQUIRE(words.weight("because") > 0);
   REQUIRE(words.known(U"shit"));  // real, but never offered
   REQUIRE(words.weight("shit") == 0);
-  REQUIRE(guess(U"becuase", words) == std::u32string(U"because"));
-  REQUIRE_FALSE(guess(U"async", words));
+  const NoisyChannel channel(words);
+  REQUIRE(channel.guess(U"becuase") == std::u32string(U"because"));
+  REQUIRE(channel.guess(U"definately") == std::u32string(U"definitely"));
+  REQUIRE_FALSE(channel.guess(U"async"));
 
   TypoList typos;
   REQUIRE(typos.load(builtin_typos()));
-  REQUIRE(correct(U"becuase ", typos, &words));
+  REQUIRE(correct(U"becuase ", typos, &channel));
 }
 
 TEST_CASE("settings: programs left alone", "[settings]") {
