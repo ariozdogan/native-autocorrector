@@ -89,6 +89,9 @@ class Session {
     // The user's additions and removals. A missing file is fine. Empty: changes
     // are not saved.
     std::filesystem::path denylist_user;
+    // File names this program denies on top of the defaults. The user file can
+    // remove them. start() fails with InvalidName if one is not a file name.
+    std::vector<std::u32string> denylist_extra;
   };
 
   // Counts and states only, never text.

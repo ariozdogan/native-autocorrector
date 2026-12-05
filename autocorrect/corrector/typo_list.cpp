@@ -100,6 +100,20 @@ bool TypoList::load_ignored(std::string_view text) {
   return true;
 }
 
+TypoList::~TypoList() {
+  while (!ignored_.empty()) {
+    auto node = ignored_.extract(ignored_.begin());
+    wipe(node.value());
+  }
+}
+
+bool TypoList::ignored(std::u32string_view lower_word) const {
+  std::u32string key(lower_word);
+  const bool found = ignored_.count(key) != 0;
+  wipe(key);
+  return found;
+}
+
 void TypoList::ignore(std::u32string_view word) { ignored_.insert(lower(word)); }
 
 std::optional<std::u32string> TypoList::find(std::u32string_view lower_word) const {

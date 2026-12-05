@@ -77,7 +77,8 @@ struct Session::Impl {
 
     ProcessDenylist loaded;
     if (const Status status = core::load_denylist(loaded, options.denylist_defaults,
-                                                  options.denylist_user);
+                                                  options.denylist_user,
+                                                  options.denylist_extra);
         !status.ok())
       return status;
 

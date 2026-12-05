@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "dictionary.hpp"
 #include "typo_list.hpp"
 
 namespace autocorrect {
@@ -31,8 +32,10 @@ struct Correction {
   std::u32string replacement;  // capitalised to match
 };
 
-// Only words in lower case or with just a leading capital are corrected.
-std::optional<Correction> correct(std::u32string_view text, const TypoList& typos);
+// Ignored words are left alone. Listed typos are fixed in lower case or with just
+// a leading capital. With a dictionary, unlisted lower-case words are guessed.
+std::optional<Correction> correct(std::u32string_view text, const TypoList& typos,
+                                  const Dictionary* words = nullptr);
 
 // Zeroes and empties a string that held typed text.
 void wipe(std::u32string& text) noexcept;

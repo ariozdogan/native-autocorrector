@@ -1,0 +1,21 @@
+# Words that guessing should leave as they are, for the evaluation program.
+# Written for this project, and deliberately not copied into leave_alone.txt.
+
+# tech
+argv argc ctypes dataclass decltype elif fprintf gcc clang cmake ninja pytest
+numpy pandas scipy redis nginx postgres sqlite graphql oauth webhook kubectl
+terraform ansible grep awk xargs tmux vscode xcode linter transpiler
+refactoring autoscaling serverless microservice devops
+
+# chat
+brb gtg ttyl smh fomo yolo bestie deadass bussin sheesh cringe lowkey highkey
+periodt ikr istg nvm obvi totes whatcha dunno lemme gimme ain
+
+# names
+aaliyah bryson carter delilah easton fatima giovanni harlow ibrahim jocelyn
+kehlani landon maeve nakamura okafor paisley quentin rhys sanjay tatiana
+ulises vihaan waverly ximena yara zayden berkay elif ceren kerem
+
+# brands and products
+shopify twilio datadog snapchat pinterest duolingo roblox fortnite minecraft
+playstation macbook chromebook roku instacart doordash grubhub robinhood

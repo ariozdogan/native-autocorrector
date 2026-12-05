@@ -44,6 +44,31 @@ LoadResult load_lists(TypoList& typos, const fs::path& folder) {
   return result;
 }
 
+bool load_dictionary(Dictionary& words, const fs::path& folder) {
+  Dictionary loaded;
+  // Unlike the user's files, all of these must be there.
+  const auto required = [&](const char* name, auto load) {
+    std::error_code ec;
+    return fs::exists(folder / name, ec) && load_file(folder / name, load);
+  };
+  const auto list = [&](bool suggestable) {
+    return [&loaded, suggestable](const std::string& text) {
+      return loaded.load_words(text, suggestable);
+    };
+  };
+  const bool ok = required(kFrequencies,
+                           [&](const std::string& text) {
+                             return loaded.load_frequencies(text);
+                           }) &&
+                  required(kSuggestable, list(true)) &&
+                  required(kRealWords, list(false)) &&
+                  required(kLeaveAlone, list(false));
+  words = ok ? std::move(loaded) : Dictionary{};
+  return ok;
+}
+
+std::vector<std::u32string> denied_programs() { return {U"notepad.exe"}; }
+
 bool save_ignored(const fs::path& folder, std::u32string_view word) {
   const auto allowed = [](char32_t c) {
     return (c >= U'a' && c <= U'z') || (c >= U'A' && c <= U'Z') || c == U'\'';

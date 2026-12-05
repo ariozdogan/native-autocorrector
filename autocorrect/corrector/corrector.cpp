@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "guess.hpp"
+
 namespace autocorrect {
 namespace {
 
@@ -36,18 +38,25 @@ std::u32string lower(std::u32string_view word) {
   return out;
 }
 
-std::optional<Correction> correct(std::u32string_view text, const TypoList& typos) {
+std::optional<Correction> correct(std::u32string_view text, const TypoList& typos,
+                                  const Dictionary* words) {
   const auto word = finished_word(text);
   if (!word) return std::nullopt;
   const auto original = text.substr(word->start, word->length);
   std::u32string folded = lower(original);
-  auto fix = typos.find(folded);
-
+  const bool as_typed = folded == original;  // all lower case
   bool capital = false;
-  if (fix && folded != original) {
-    capital = is_upper(original.front()) &&
-              original.substr(1) == std::u32string_view(folded).substr(1);
-    if (!capital) fix.reset();  // all capitals or mixed: probably deliberate
+  std::optional<std::u32string> fix;
+  if (!typos.ignored(folded)) {
+    fix = typos.find(folded);
+    if (fix && !as_typed) {
+      capital = is_upper(original.front()) &&
+                original.substr(1) == std::u32string_view(folded).substr(1);
+      if (!capital) fix.reset();  // all capitals or mixed: probably deliberate
+    } else if (!fix && as_typed && words != nullptr) {
+      // Unlisted capitalised words are often names, so they are never guessed.
+      fix = guess(folded, *words);
+    }
   }
   wipe(folded);
   if (!fix) return std::nullopt;

@@ -105,3 +105,41 @@ TEST_CASE("store: saving", "[store]") {
     REQUIRE_FALSE(again.contains(U"cmd.exe"));
   }
 }
+
+TEST_CASE("store: a program's own extra defaults", "[store]") {
+  const TempDir dir;
+  ProcessDenylist list;
+
+  SECTION("are denied along with the defaults") {
+    REQUIRE(load_denylist(list, {}, {}, {U"Editor.exe"}).ok());
+    REQUIRE(list.contains(U"editor.exe"));
+    REQUIRE(list.contains(U"cmd.exe"));
+  }
+  SECTION("can be removed by the user, and stay removed after saving") {
+    const auto user = dir.write("u.ini", "[remove]\neditor.exe\n");
+    REQUIRE(load_denylist(list, {}, user, {U"Editor.exe"}).ok());
+    REQUIRE_FALSE(list.contains(U"Editor.exe"));
+    REQUIRE(save_user_denylist(list, user).ok());
+    REQUIRE(load_denylist(list, {}, user, {U"Editor.exe"}).ok());
+    REQUIRE_FALSE(list.contains(U"Editor.exe"));
+  }
+  SECTION("allowing one is saved as a removal") {
+    const auto user = dir.path / "u.ini";
+    REQUIRE(load_denylist(list, {}, user, {U"Editor.exe"}).ok());
+    REQUIRE(list.remove(U"Editor.exe").ok());
+    REQUIRE(save_user_denylist(list, user).ok());
+    REQUIRE(load_denylist(list, {}, user, {U"Editor.exe"}).ok());
+    REQUIRE_FALSE(list.contains(U"Editor.exe"));
+  }
+  SECTION("a shipped name keeps its category") {
+    REQUIRE(load_denylist(list, {}, {}, {U"CMD.exe"}).ok());
+    for (const auto& entry : list.entries())
+      if (entry.name == U"cmd.exe") REQUIRE(entry.category == U"terminals");
+  }
+  SECTION("a bad name fails and changes nothing") {
+    list.add(U"previous.exe");
+    REQUIRE(load_denylist(list, {}, {}, {U"a\\b.exe"}).code == ErrorCode::InvalidName);
+    REQUIRE(list.contains(U"previous.exe"));
+    REQUIRE_FALSE(list.contains(U"cmd.exe"));
+  }
+}

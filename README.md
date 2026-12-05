@@ -41,7 +41,8 @@ states and reset reasons, never text, and stops after five minutes.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The word lists in `autocorrect/data/words/` are third-party
+data under their own terms; see [NOTICE.txt](autocorrect/data/words/NOTICE.txt).
 
 ## Privacy
 

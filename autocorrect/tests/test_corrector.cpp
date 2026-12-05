@@ -68,3 +68,43 @@ TEST_CASE("corrector: wiping", "[corrector][privacy]") {
   wipe(s);
   REQUIRE(s.empty());
 }
+
+namespace {
+
+Dictionary small_dictionary() {
+  Dictionary d;
+  d.load_frequencies("house 5000\nthen 4000\n");
+  d.load_words("house\nthen\n", true);
+  return d;
+}
+
+}  // namespace
+
+TEST_CASE("correct: with a dictionary", "[correct][guess]") {
+  const Dictionary d = small_dictionary();
+  TypoList t = list();
+
+  SECTION("guesses an unlisted lower-case word") {
+    const auto c = correct(U"a huose, ", t, &d);
+    REQUIRE(c);
+    REQUIRE(c->start == 2);
+    REQUIRE(c->original == U"huose");
+    REQUIRE(c->replacement == U"house");
+  }
+  SECTION("not without a dictionary") { REQUIRE_FALSE(correct(U"huose ", t)); }
+  SECTION("not capitalised or mixed words") {
+    for (const char32_t* text : {U"Huose ", U"HUOSE ", U"huOse "})
+      REQUIRE_FALSE(correct(text, t, &d));
+  }
+  SECTION("the typo list comes first") {
+    t.add("thne -> there\n");
+    REQUIRE(correct(U"thne ", t, &d)->replacement == U"there");
+    REQUIRE(correct(U"Teh ", t, &d)->replacement == U"The");
+  }
+  SECTION("ignored words come before both") {
+    t.ignore(U"huose");
+    t.ignore(U"teh");
+    REQUIRE_FALSE(correct(U"huose ", t, &d));
+    REQUIRE_FALSE(correct(U"teh ", t, &d));
+  }
+}

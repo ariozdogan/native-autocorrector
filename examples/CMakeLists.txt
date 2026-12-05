@@ -23,3 +23,10 @@ target_compile_definitions(textlib_autofix PRIVATE
   UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(textlib_autofix PRIVATE textlib::textlib user32 gdi32)
 textlib_set_options(textlib_autofix)
+
+add_executable(textlib_send_check
+  "${PROJECT_SOURCE_DIR}/src/win32/tools/send_check.cpp")
+target_compile_definitions(textlib_send_check PRIVATE
+  UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(textlib_send_check PRIVATE user32)
+textlib_set_options(textlib_send_check)

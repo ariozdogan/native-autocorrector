@@ -15,6 +15,11 @@ namespace autocorrect {
 // ignored words are matched ignoring case.
 class TypoList {
  public:
+  TypoList() = default;
+  ~TypoList();  // wipes the ignored words, which the user typed
+  TypoList(const TypoList&) = default;
+  TypoList& operator=(const TypoList&) = default;
+
   // Lines of "typo -> fix". load() replaces everything but ignored words;
   // add() adds to it, overriding. Both return false and change nothing on a bad
   // line, a typo that is its own fix, or a fix that is itself a listed typo.
@@ -24,6 +29,7 @@ class TypoList {
   // One word per line. False and nothing changed on a bad line.
   bool load_ignored(std::string_view text);
   void ignore(std::u32string_view word);
+  bool ignored(std::u32string_view lower) const;
 
   // The fix for a lower-case word, unless it is ignored.
   std::optional<std::u32string> find(std::u32string_view lower) const;

@@ -26,6 +26,9 @@ class ProcessDenylist {
   // ConfigInvalid leaves the list unchanged.
   Status load_defaults(std::string_view utf8);
   Status load_user(std::string_view utf8);
+  // One more shipped default, which the user can remove like the others. A name
+  // already shipped keeps its category. InvalidName as for add().
+  Status add_default(std::u32string_view exe, std::u32string_view category);
   std::string save_user() const;  // UTF-8, readable by load_user()
 
   // InvalidName for empty names, paths, control characters, surrounding blanks

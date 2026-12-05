@@ -25,7 +25,7 @@ bool read_file(const fs::path& path, std::string& out) {
 }  // namespace
 
 Status load_denylist(ProcessDenylist& list, const fs::path& defaults,
-                     const fs::path& user) {
+                     const fs::path& user, const std::vector<std::u32string>& extra) {
   ProcessDenylist loaded;
   std::string text;
   if (defaults.empty())
@@ -33,6 +33,9 @@ Status load_denylist(ProcessDenylist& list, const fs::path& defaults,
   else if (!read_file(defaults, text))
     return {ErrorCode::ConfigNotFound};
   if (const Status status = loaded.load_defaults(text); !status.ok()) return status;
+  for (const auto& name : extra)
+    if (const Status status = loaded.add_default(name, U"application"); !status.ok())
+      return status;
 
   if (!user.empty()) {
     std::error_code ec;

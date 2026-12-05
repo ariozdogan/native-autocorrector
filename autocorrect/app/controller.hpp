@@ -11,6 +11,7 @@
 
 #include <textlib/textlib.hpp>
 
+#include "corrector/dictionary.hpp"
 #include "corrector/typo_list.hpp"
 
 namespace autocorrect {
@@ -28,13 +29,14 @@ struct Counts {
 };
 
 // Corrects a finished word. A Backspace straight after a correction restores what
-// was typed, and that occurrence is then left alone.
+// was typed, and that word is then left alone until the program exits.
 //
 // Thread-safe: textlib calls the listener on its own thread.
 class Controller final : public textlib::Listener {
  public:
-  // Both must outlive the controller.
-  Controller(TypoList& typos, Typing& typing);
+  // All must outlive the controller. Without a dictionary only listed typos are
+  // fixed.
+  Controller(TypoList& typos, Typing& typing, const Dictionary* words = nullptr);
   ~Controller() override;
 
   void on_text(std::u32string_view appended, std::u32string_view buffer,
@@ -45,6 +47,9 @@ class Controller final : public textlib::Listener {
   // so that it can be saved. nullopt if there is none.
   std::optional<std::u32string> ignore_last_undone();
   Counts counts() const;
+  // Whether unlisted typos are guessed. On from the start if there is a dictionary.
+  void set_guessing(bool on);
+  bool guessing() const;
 
  private:
   struct Applied {  // a correction that Backspace can still undo
@@ -54,21 +59,16 @@ class Controller final : public textlib::Listener {
     std::u32string original;
     std::size_t replacement_length = 0;
   };
-  struct Kept {  // an undone word that must not be corrected again
-    std::size_t start = 0;
-    std::u32string original;
-  };
-
   void backspaced(std::u32string_view buffer, std::uint64_t version);
   void typed(std::u32string_view buffer, std::uint64_t version);
   void forget_applied();
-  void forget_kept();
 
   TypoList& typos_;
   Typing& typing_;
+  const Dictionary* words_;
+  bool guessing_;
   mutable std::mutex mutex_;
   std::optional<Applied> applied_;
-  std::optional<Kept> kept_;
   std::u32string last_undone_;
   std::uint64_t skip_through_ = 0;  // notices this old predate our own edit
   Counts counts_;

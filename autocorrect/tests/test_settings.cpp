@@ -5,7 +5,11 @@
 #include <fstream>
 #include <string>
 
+#include <textlib/textlib.hpp>
+
 #include "app/settings.hpp"
+#include "corrector/corrector.hpp"
+#include "corrector/guess.hpp"
 
 namespace fs = std::filesystem;
 using namespace autocorrect;
@@ -86,4 +90,67 @@ TEST_CASE("settings: the user's files", "[settings]") {
     REQUIRE_FALSE(save_ignored(dir.path, U"two words"));
     REQUIRE_FALSE(fs::exists(dir.path));
   }
+}
+
+TEST_CASE("settings: word list files", "[settings][words]") {
+  const TempDir dir;
+  Dictionary words;
+  const auto write_all = [&] {
+    dir.write(kFrequencies, "house 50\n");
+    dir.write(kSuggestable, "house\n");
+    dir.write(kRealWords, "hose\n");
+    dir.write(kLeaveAlone, "async\n");
+  };
+
+  SECTION("all four are loaded") {
+    write_all();
+    REQUIRE(load_dictionary(words, dir.path));
+    REQUIRE(words.weight("house") == 50);
+    REQUIRE(words.known(U"hose"));
+    REQUIRE(words.known(U"async"));
+  }
+  SECTION("a missing one means none") {
+    write_all();
+    fs::remove(dir.path / kRealWords);
+    REQUIRE_FALSE(load_dictionary(words, dir.path));
+    REQUIRE(words.size() == 0);
+  }
+  SECTION("a bad one means none") {
+    write_all();
+    dir.write(kLeaveAlone, "two words\n");
+    REQUIRE_FALSE(load_dictionary(words, dir.path));
+    REQUIRE(words.size() == 0);
+  }
+  SECTION("nothing is created") {
+    REQUIRE_FALSE(load_dictionary(words, dir.path));
+    REQUIRE_FALSE(fs::exists(dir.path));
+  }
+}
+
+TEST_CASE("settings: the shipped word lists", "[settings][words]") {
+  Dictionary words;
+  REQUIRE(load_dictionary(words, AUTOCORRECT_WORDS_DIR));
+  REQUIRE(words.size() > 150000);
+  for (const char32_t* real : {U"the", U"calendar", U"colour", U"color", U"don't",
+                               U"async", U"const", U"calender"})
+    REQUIRE(words.known(real));
+  for (const char32_t* typo : {U"teh", U"hte", U"adn", U"recieve", U"becuase"})
+    REQUIRE_FALSE(words.known(typo));
+  REQUIRE(words.weight("because") > 0);
+  REQUIRE(words.known(U"shit"));  // real, but never offered
+  REQUIRE(words.weight("shit") == 0);
+  REQUIRE(guess(U"becuase", words) == std::u32string(U"because"));
+  REQUIRE_FALSE(guess(U"async", words));
+
+  TypoList typos;
+  REQUIRE(typos.load(builtin_typos()));
+  REQUIRE(correct(U"becuase ", typos, &words));
+}
+
+TEST_CASE("settings: programs left alone", "[settings]") {
+  textlib::ProcessDenylist list;
+  for (const auto& name : denied_programs())
+    REQUIRE(list.add_default(name, U"application").ok());
+  REQUIRE(list.contains(U"C:\\Windows\\notepad.exe"));
+  REQUIRE(list.contains(U"Notepad.exe"));
 }

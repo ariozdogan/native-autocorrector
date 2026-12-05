@@ -133,17 +133,10 @@ TEST_CASE("controller: undo", "[controller][undo]") {
   SECTION("the restored word is not corrected again") {
     r.type(U"teh ");
     r.backspace();
-    r.type(U" next ");
-    REQUIRE(r.shows(U"teh next "));
-    r.type(U"teh ");  // but a new one is
-    REQUIRE(r.shows(U"teh next the "));
-  }
-  SECTION("deleting the restored word allows correction again") {
-    r.type(U"teh ");
-    r.backspace();
-    r.backspace();
-    r.type(U"h ");
-    REQUIRE(r.shows(U"the "));
+    r.type(U" next teh Teh ");
+    REQUIRE(r.shows(U"teh next teh Teh "));
+    r.type(U"alot ");  // other words still are
+    REQUIRE(r.shows(U"teh next teh Teh a lot "));
   }
   SECTION("a second Backspace just deletes") {
     r.type(U"teh ");
@@ -188,4 +181,67 @@ TEST_CASE("controller: ignoring the last undone word", "[controller][undo]") {
   REQUIRE_FALSE(r.controller.ignore_last_undone());
   r.type(U"teh ");
   REQUIRE(r.shows(U"teh "));
+}
+
+namespace {
+
+Dictionary words() {
+  Dictionary d;
+  d.load_frequencies("house 5000\nword 4000\n");
+  d.load_words("house\nword\n", true);
+  return d;
+}
+
+struct GuessRig : Rig {
+  Dictionary dictionary = words();
+  Controller guesser{list, typing, &dictionary};
+
+  void type(std::u32string_view s) {
+    for (char32_t c : s) {
+      typing.text += c;
+      ++typing.version;
+      const std::u32string copy = typing.text;
+      guesser.on_text(std::u32string_view(&c, 1), copy, typing.version);
+    }
+  }
+  void backspace() {
+    typing.text.pop_back();
+    ++typing.version;
+    const std::u32string copy = typing.text;
+    guesser.on_text({}, copy, typing.version);
+  }
+};
+
+}  // namespace
+
+TEST_CASE("controller: guessing", "[controller][guess]") {
+  GuessRig r;
+  REQUIRE(r.guesser.guessing());
+  REQUIRE_FALSE(r.controller.guessing());  // no dictionary
+
+  SECTION("fixes an unlisted typo") {
+    r.type(U"huose teh ");
+    REQUIRE(r.shows(U"house the "));
+  }
+  SECTION("can be switched off, leaving the typo list") {
+    r.guesser.set_guessing(false);
+    r.type(U"huose teh ");
+    REQUIRE(r.shows(U"huose the "));
+    r.guesser.set_guessing(true);
+    r.type(U"wrod ");
+    REQUIRE(r.shows(U"huose the word "));
+  }
+  SECTION("an undone guess is not made again") {
+    r.type(U"huose ");
+    r.backspace();
+    r.type(U" huose wrod ");
+    REQUIRE(r.shows(U"huose huose word "));
+    REQUIRE(r.guesser.ignore_last_undone() == std::u32string(U"huose"));
+  }
+}
+
+TEST_CASE("controller: switching guessing on needs a dictionary", "[controller][guess]") {
+  Rig r;
+  r.controller.set_guessing(true);
+  REQUIRE_FALSE(r.controller.guessing());
 }

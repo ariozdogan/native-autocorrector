@@ -22,7 +22,7 @@ constexpr wchar_t kWindowClass[] = L"autocorrect.tray";
 constexpr wchar_t kTitle[] = L"autocorrect";
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kIconId = 1;
-enum Command : UINT { kPause = 1, kIgnore, kOpenFolder, kQuit };
+enum Command : UINT { kPause = 1, kGuess, kIgnore, kOpenFolder, kQuit };
 
 class SessionTyping final : public autocorrect::Typing {
  public:
@@ -40,6 +40,7 @@ struct App {
   textlib::Session* session = nullptr;
   autocorrect::Controller* controller = nullptr;
   fs::path folder;
+  bool has_words = false;
   bool paused = false;
   UINT taskbar_created = 0;
 };
@@ -49,6 +50,14 @@ fs::path settings_folder() {
   const DWORD length = GetEnvironmentVariableW(L"APPDATA", data, MAX_PATH);
   if (length == 0 || length >= MAX_PATH) return {};
   return fs::path(data) / L"native-autocorrector";
+}
+
+// The word lists sit in "data" next to the program. Empty if that is unknown.
+fs::path words_folder() {
+  wchar_t path[MAX_PATH];
+  const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+  if (length == 0 || length >= MAX_PATH) return {};
+  return fs::path(path).parent_path() / L"data";
 }
 
 NOTIFYICONDATAW icon_data(HWND window) {
@@ -83,6 +92,9 @@ void run_command(HWND window, App& app, UINT command) {
         app.session->resume();
       show_icon(window, app, NIM_MODIFY);
       break;
+    case kGuess:
+      app.controller->set_guessing(!app.controller->guessing());
+      break;
     case kIgnore: {
       auto word = app.controller->ignore_last_undone();
       if (!word) break;
@@ -112,6 +124,10 @@ void show_menu(HWND window, App& app) {
   AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, summary.c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kPause, app.paused ? L"Resume" : L"Pause");
+  const UINT guess_state = !app.has_words ? MF_GRAYED
+                           : app.controller->guessing() ? MF_CHECKED
+                                                        : MF_UNCHECKED;
+  AppendMenuW(menu, MF_STRING | guess_state, kGuess, L"Guess unlisted typos");
   AppendMenuW(menu, MF_STRING, kIgnore, L"Always ignore the last undone word");
   AppendMenuW(menu, MF_STRING, kOpenFolder, L"Open settings folder");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -173,11 +189,19 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
   if (!loaded.user_ignored_ok)
     warn(nullptr, L"Your ignore.txt could not be read, so it is not being used.");
 
+  autocorrect::Dictionary words;
+  const fs::path lists = words_folder();
+  app.has_words = !lists.empty() && autocorrect::load_dictionary(words, lists);
+  if (!app.has_words)
+    warn(nullptr, L"The word lists could not be read, so only listed typos are fixed.");
+
   textlib::Session::Options options;
+  options.denylist_extra = autocorrect::denied_programs();
   if (!app.folder.empty()) options.denylist_user = app.folder / L"denylist.ini";
   textlib::Session session(options);
   SessionTyping typing(session);
-  autocorrect::Controller controller(typos, typing);
+  autocorrect::Controller controller(typos, typing,
+                                     app.has_words ? &words : nullptr);
   app.session = &session;
   app.controller = &controller;
 

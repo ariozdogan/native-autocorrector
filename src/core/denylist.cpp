@@ -112,6 +112,14 @@ Status ProcessDenylist::load_user(std::string_view utf8) {
   return {};
 }
 
+Status ProcessDenylist::add_default(std::u32string_view exe,
+                                    std::u32string_view category) {
+  if (!valid_name(exe)) return {ErrorCode::InvalidName};
+  defaults_.try_emplace(fold(exe),
+                        Entry{std::u32string(exe), std::u32string(category)});
+  return {};
+}
+
 std::string ProcessDenylist::save_user() const {
   std::u32string out = U"[add]\n";
   for (const auto& [key, entry] : added_) out += entry.name + U"\n";
