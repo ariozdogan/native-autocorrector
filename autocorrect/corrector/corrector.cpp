@@ -24,8 +24,9 @@ std::optional<Word> finished_word(std::u32string_view text) {
   while (start > 0 && in_word(text[start - 1])) --start;
   if (std::none_of(text.begin() + start, text.begin() + end, is_letter))
     return std::nullopt;
-  // Anything else in front suggests an address, path, number or compound.
-  if (start > 0 && !contains(U" (\"", text[start - 1])) return std::nullopt;
+  // A word that starts the text may be the end of a longer one, whose beginning
+  // was never seen. Anything else in front suggests an address, path or number.
+  if (start == 0 || !contains(U" (\"", text[start - 1])) return std::nullopt;
   return Word{start, end - start};
 }
 

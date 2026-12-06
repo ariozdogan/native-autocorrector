@@ -26,11 +26,11 @@ TEST_CASE("processor: text keys", "[processor]") {
     REQUIRE(r.buffer_is(U"y"));
   }
 
-  SECTION("overflow reports a reset") {
-    Rig small({2, true});
-    small.type(U"abc");
-    REQUIRE(small.buffer_is(U""));
-    REQUIRE(small.one_reset(ResetReason::Overflow));
+  SECTION("overflow keeps the recent text and reports it as typing") {
+    Rig small({4, true});
+    for (const char32_t* c : {U"a", U"b", U"c", U"d", U"e"}) small.type(c);
+    REQUIRE(small.buffer_is(U"de"));
+    REQUIRE(small.one_text(U"e", U"de"));
   }
 
   SECTION("key releases and our own input are ignored") {

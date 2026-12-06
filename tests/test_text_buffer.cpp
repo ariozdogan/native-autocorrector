@@ -156,18 +156,28 @@ TEST_CASE("buffer: maximum size", "[buffer][overflow]") {
     REQUIRE(b.size() == 4);
   }
 
-  SECTION("one past the maximum overflows, clears and bumps the version") {
+  SECTION("one past the maximum drops the oldest and keeps the new text") {
     b.append(U"abcd");
     const auto v = b.version();
     REQUIRE(b.append(U"e").code == ErrorCode::Overflow);
-    REQUIRE(b.empty());
+    REQUIRE(b.view() == U"de");
     REQUIRE(b.version() > v);
+    // Offsets have moved, so nothing planned earlier may apply.
+    REQUIRE(b.check_unchanged_since(v).code == ErrorCode::StaleEdit);
+    REQUIRE(vacated_zeroed(b));
+    REQUIRE(b.append(U"f").ok());
+    REQUIRE(b.view() == U"def");
   }
 
-  SECTION("a single oversized append overflows") {
+  SECTION("as much of the new text as fits is kept") {
+    b.append(U"ab");
+    REQUIRE(b.append(U"cde").code == ErrorCode::Overflow);
+    REQUIRE(b.view() == U"cde");
+  }
+
+  SECTION("a single oversized append keeps its end") {
     REQUIRE(b.append(U"abcde").code == ErrorCode::Overflow);
-    REQUIRE(b.empty());
-    REQUIRE(b.version() > 0);
+    REQUIRE(b.view() == U"bcde");
   }
 
   SECTION("the limit counts code points, not UTF-16 units") {
@@ -175,7 +185,7 @@ TEST_CASE("buffer: maximum size", "[buffer][overflow]") {
     REQUIRE(b.size() == 4);
   }
 
-  SECTION("with a maximum of 0 any non-empty append overflows") {
+  SECTION("with a maximum of 0 nothing is kept") {
     TextBuffer none(0);
     REQUIRE(none.append(U"").ok());
     REQUIRE(none.append(U"a").code == ErrorCode::Overflow);
@@ -200,7 +210,8 @@ TEST_CASE("buffer: removed text is zeroed", "[buffer][privacy]") {
 
   SECTION("by overflow") {
     b.append(U"efghi");
-    REQUIRE(all_zero(b.raw_storage()));
+    REQUIRE(b.view() == U"efghi");
+    REQUIRE(vacated_zeroed(b));
   }
 }
 

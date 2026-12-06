@@ -18,8 +18,8 @@ struct Word {
 };
 
 // The word just finished by the space at the end of `text`, which may follow
-// punctuation. Words that look like part of an address, path or number, or that
-// do not start the text or follow a space, '(' or '"', are not returned.
+// punctuation. Only a word after a space, '(' or '"' is returned: one that starts
+// the text may be a fragment, and anything else suggests an address or number.
 std::optional<Word> finished_word(std::u32string_view text);
 
 // ASCII lower case.

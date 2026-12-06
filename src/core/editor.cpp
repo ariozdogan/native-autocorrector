@@ -62,9 +62,8 @@ Status Editor::apply(const Edit& edit, Notifications& out) {
   }
   if (const Status status = wait_until_typed(id, out); !status.ok()) return status;
 
-  // The text is on screen. If it no longer fits, only the buffer is lost.
-  if (processor_.commit(planned.plan).code == ErrorCode::Overflow)
-    processor_.clear(ResetReason::Overflow, out);
+  // The text is on screen. If it does not fit, the buffer drops its oldest text.
+  processor_.commit(planned.plan);
   return {};
 }
 

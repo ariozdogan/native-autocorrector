@@ -224,12 +224,14 @@ TEST_CASE("planner: commit", "[planner][commit]") {
     REQUIRE(b.size() == 16);
   }
 
-  SECTION("a larger result overflows and clears") {
+  SECTION("a larger result drops the oldest text") {
     const auto r = plan_edit(b, now(b, 14, 0, U"!!!"));
     REQUIRE(r.status.ok());
+    std::u32string whole(b.view());
+    whole.insert(14, U"!!!");
     REQUIRE(commit_plan(b, r.plan).code == ErrorCode::Overflow);
-    REQUIRE(b.empty());
-    REQUIRE(all_zero(b.raw_storage()));
+    REQUIRE(b.view() == std::u32string_view(whole).substr(whole.size() - 8));
+    REQUIRE(vacated_zeroed(b));
   }
 
   SECTION("shrinking zeroes the vacated slots") {

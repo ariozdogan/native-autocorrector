@@ -80,6 +80,8 @@ copy as the program's argument.
 
 ## Limits
 
+- The first word after Enter, a click, an arrow key or a window switch is not corrected,
+  because it may be the end of a word whose beginning was not seen.
 - Other editors with their own autocorrect may clash in the same way; none has been
   tested.
 - Words with two or more slips, and real words used wrongly (`form` for `from`), are not

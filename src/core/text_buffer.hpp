@@ -20,7 +20,9 @@ class TextBuffer {
   TextBuffer(const TextBuffer&) = delete;
   TextBuffer& operator=(const TextBuffer&) = delete;
 
-  // Ok, or Overflow: the buffer is cleared and none of `text` is kept.
+  // Ok, or Overflow: the text did not fit, so the oldest was dropped. What is
+  // kept is the end of the result: half the maximum, or all of `text` if that is
+  // longer and fits. Offsets move, so earlier edits are then stale.
   // An empty `text` is Ok and changes nothing.
   Status append(std::u32string_view text);
 
@@ -29,7 +31,7 @@ class TextBuffer {
   Status backspace();
 
   // Replaces everything from `start` to the end with `text`. InvalidEdit if
-  // `start` is past the end; Overflow (buffer cleared) if the result does not
+  // `start` is past the end; Overflow, as for append(), if the result does not
   // fit. Replacing nothing with nothing keeps the version.
   Status replace_from(std::size_t start, std::u32string_view text);
 
@@ -59,6 +61,8 @@ class TextBuffer {
 
  private:
   void wipe(std::size_t from);  // zeroes storage_[from, end)
+  // For a result of storage_[0, start) + `text` that does not fit.
+  Status keep_recent(std::size_t start, std::u32string_view text);
 
   std::u32string storage_;  // always max_size long
   std::size_t size_ = 0;

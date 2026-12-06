@@ -43,7 +43,6 @@ enum class ResetReason {
   Shortcut,      // Ctrl+V, Ctrl+Z, ... (not AltGr)
   PasswordField,
   Ime,
-  Overflow,
   SessionLock,
   Interrupted,
   DeniedProcess,  // the focused process is on the denylist
@@ -58,7 +57,8 @@ class Listener {
  public:
   virtual ~Listener() = default;
   // The user changed the buffer. `appended` is empty when it changed some other
-  // way (backspace). `buffer` and `version` describe the state afterwards.
+  // way (backspace). `buffer` and `version` describe the state afterwards. When
+  // the buffer was full, older text is gone and offsets have moved.
   virtual void on_text(std::u32string_view appended, std::u32string_view buffer,
                        std::uint64_t version) = 0;
   // The buffer was cleared because it can no longer be trusted.
@@ -80,7 +80,9 @@ std::u16string to_utf16(std::u32string_view s);
 class Session {
  public:
   struct Options {
-    std::size_t max_buffer = 256;     // code points kept before the caret
+    // Code points kept before the caret. When full, the oldest half is dropped,
+    // so the buffer may begin part way through a word, as it may after a reset.
+    std::size_t max_buffer = 256;
     bool skip_password_fields = true; // clear and pause until focus changes
     std::size_t max_edit_backspaces = 64;  // longest edit apply_edit will type
     // Empty: use the built-in copy of config/denylist.ini. If set but unreadable

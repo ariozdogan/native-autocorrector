@@ -45,7 +45,7 @@ struct PlanResult {
 PlanResult plan_edit(const TextBuffer& buffer, const Edit& edit);
 
 // Call after the plan was typed successfully. StaleEdit leaves the buffer
-// unchanged; Overflow means the result did not fit and the buffer was cleared.
+// unchanged; Overflow means the result did not fit and the oldest text was dropped.
 Status commit_plan(TextBuffer& buffer, const EditPlan& plan);
 
 }  // namespace textlib::core

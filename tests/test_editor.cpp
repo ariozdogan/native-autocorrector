@@ -216,8 +216,8 @@ TEST_CASE("editor: an edit that changes nothing", "[editor]") {
 TEST_CASE("editor: a result too long for the buffer", "[editor]") {
   EditRig r;
   REQUIRE(r.apply({0, 4, std::u32string(300, U'x'), r.version}) == ErrorCode::Ok);
-  REQUIRE(r.buffer_is(U""));
-  REQUIRE(r.reported(ResetReason::Overflow));
+  REQUIRE(r.buffer_is(std::u32string(256, U'x')));
+  REQUIRE(r.out.empty());
 }
 
 TEST_CASE("editor: keys that got in before holding began", "[editor][hold]") {

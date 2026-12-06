@@ -38,7 +38,11 @@ struct Rig {
   FakeTyping typing;
   Controller controller{list, typing};
 
-  Rig() { list.load("teh -> the\nalot -> a lot\n"); }
+  // The text starts with a space: a word at the very start is never corrected.
+  Rig() {
+    list.load("teh -> the\nalot -> a lot\n");
+    typing.text = U" ";
+  }
 
   void type(std::u32string_view s) {
     for (char32_t c : s) {
@@ -54,11 +58,13 @@ struct Rig {
     const std::u32string copy = typing.text;
     controller.on_text({}, copy, typing.version);
   }
-  void reset() {
-    typing.text.clear();
+  void reset(std::u32string_view left = U" ") {
+    typing.text = left;
     controller.on_reset(ResetReason::MouseClick, ++typing.version);
   }
-  bool shows(std::u32string_view expected) const { return typing.text == expected; }
+  bool shows(std::u32string_view expected) const {  // after the leading space
+    return typing.text == U" " + std::u32string(expected);
+  }
 };
 
 }  // namespace
@@ -70,7 +76,7 @@ TEST_CASE("controller: corrects a finished word", "[controller]") {
   r.type(U" ");
   REQUIRE(r.shows(U"in the "));
   REQUIRE(r.typing.edits.size() == 1);
-  REQUIRE(r.typing.edits[0].start == 3);
+  REQUIRE(r.typing.edits[0].start == 4);
   REQUIRE(r.typing.edits[0].length == 3);
   REQUIRE(r.controller.counts().corrected == 1);
   r.type(U"Alot, ");
@@ -88,6 +94,15 @@ TEST_CASE("controller: nothing to do", "[controller]") {
     r.controller.on_text({}, U"teh ", 100);
   }
   REQUIRE(r.typing.edits.empty());
+}
+
+TEST_CASE("controller: the first word after a reset is left alone", "[controller]") {
+  Rig r;
+  r.reset(U"");
+  r.type(U"teh ");
+  REQUIRE(r.typing.edits.empty());
+  r.type(U"teh ");
+  REQUIRE(r.typing.text == U"teh the ");
 }
 
 TEST_CASE("controller: refused edits are dropped", "[controller]") {
@@ -156,7 +171,7 @@ TEST_CASE("controller: undo", "[controller][undo]") {
   SECTION("not after a reset") {
     r.type(U"teh ");
     r.reset();
-    r.typing.text = U"the ";
+    r.typing.text = U" the ";
     r.backspace();
     REQUIRE(r.shows(U"the"));
   }

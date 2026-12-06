@@ -113,9 +113,9 @@ void EventProcessor::handle_key(const InputEvent& event, Notifications& out) {
       if (translated.kind != Translation::Kind::Text) {
         dead_key_pending_ = translated.kind == Translation::Kind::DeadKey;
         reset_unsupported(out);
-      } else if (gate_.append(translated.text).code == ErrorCode::Overflow) {
-        report_reset(ResetReason::Overflow, out);
       } else {
+        // A full buffer drops its oldest text, which is still ordinary typing.
+        gate_.append(translated.text);
         report_text(translated.text, out);
       }
       secure_wipe(translated.text);

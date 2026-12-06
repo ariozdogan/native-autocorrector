@@ -14,7 +14,7 @@ enum class ErrorCode {
   InjectionFailed,   // SendInput rejected (e.g. UIPI, elevated target)
   Paused,            // capture paused (password field, denied process or manual)
   BufferEmpty,       // backspace on an empty buffer; nothing changed
-  Overflow,          // text would exceed the maximum size; buffer was cleared
+  Overflow,          // text did not fit the buffer, so the oldest was dropped
   InvalidName,       // not usable as an executable name (empty, a path, ...)
   NotListed,         // name is not on the denylist
   ConfigNotFound,    // a configured denylist file could not be read

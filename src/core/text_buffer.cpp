@@ -1,6 +1,9 @@
 #include "text_buffer.hpp"
 
 #include <algorithm>
+#include <string>
+
+#include "secure_wipe.hpp"
 
 namespace textlib::core {
 
@@ -10,10 +13,7 @@ TextBuffer::~TextBuffer() { wipe(0); }
 
 Status TextBuffer::append(std::u32string_view text) {
   if (text.empty()) return {};
-  if (text.size() > storage_.size() - size_) {
-    clear();
-    return {ErrorCode::Overflow};
-  }
+  if (text.size() > storage_.size() - size_) return keep_recent(size_, text);
   std::copy(text.begin(), text.end(), storage_.data() + size_);
   size_ += text.size();
   ++version_;
@@ -29,10 +29,7 @@ Status TextBuffer::backspace() {
 
 Status TextBuffer::replace_from(std::size_t start, std::u32string_view text) {
   if (start > size_) return {ErrorCode::InvalidEdit};
-  if (text.size() > storage_.size() - start) {
-    clear();
-    return {ErrorCode::Overflow};
-  }
+  if (text.size() > storage_.size() - start) return keep_recent(start, text);
   if (start == size_ && text.empty()) return {};
   // move(), not copy(): `text` may point into this buffer.
   std::char_traits<char32_t>::move(storage_.data() + start, text.data(), text.size());
@@ -61,6 +58,26 @@ Status TextBuffer::check_unchanged_since(std::uint64_t planned_against) const {
                              planned_against < version_;
   if (only_appended) return {};
   return check_version(planned_against);
+}
+
+// Trimming to half leaves room, so that offsets do not move on every key.
+Status TextBuffer::keep_recent(std::size_t start, std::u32string_view text) {
+  const std::size_t capacity = storage_.size();
+  const std::size_t keep =
+      std::min(std::max(capacity / 2, std::min(text.size(), capacity)),
+               start + text.size());
+  const std::size_t from_text = std::min(keep, text.size());
+  const std::size_t from_old = keep - from_text;
+  // A copy, because `text` may point into the storage that is about to move.
+  std::u32string recent(text.substr(text.size() - from_text));
+  std::char_traits<char32_t>::move(storage_.data(), storage_.data() + start - from_old,
+                                   from_old);
+  std::copy(recent.begin(), recent.end(), storage_.data() + from_old);
+  secure_wipe(recent);
+  size_ = keep;
+  wipe(size_);
+  rewritten_at_ = ++version_;
+  return {ErrorCode::Overflow};
 }
 
 std::u32string_view TextBuffer::view() const { return {storage_.data(), size_}; }

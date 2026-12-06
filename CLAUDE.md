@@ -142,7 +142,9 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 ## Buffer reset triggers
 
 Mouse click, focus change, navigation keys, shortcuts (any Ctrl, Alt or Win combo),
-unsupported (non-English) input, IME composition, password field, session lock, overflow past `max_buffer`.
+unsupported (non-English) input, IME composition, password field, session lock.
+A full buffer is not a reset: it drops its oldest half, keeps the new text and bumps the
+version, so edits planned earlier are stale. Never clear it for being full.
 
 ## Buffer versioning
 
@@ -197,6 +199,8 @@ panel change text without key events.
 
 - Uses only textlib's public header; textlib never depends on it. `corrector/` has no
   Windows and no textlib; `app/` has the logic; only `app/win32` may include `windows.h`.
+- The word at the very start of the buffer is never corrected: after a reset or a trim it
+  may be a fragment. Tests and tools must put a space before a word.
 - Corrects after Space only. Order: ignored words, then the typo list (lower-case or
   capitalised), then guessing (lower-case only). Backspace immediately after a correction
   undoes it, and that word is then ignored until the program exits. Notices no newer

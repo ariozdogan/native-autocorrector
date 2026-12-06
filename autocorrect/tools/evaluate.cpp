@@ -149,7 +149,8 @@ struct Result {
 Result corrected(const Pairs& pairs, const TypoList& typos, const NoisyChannel& channel) {
   std::size_t fixed = 0, wrong = 0;
   for (const auto& [typo, meant] : pairs) {
-    const auto result = correct(widen(typo) + U" ", typos, &channel);
+    // The leading space: a word that starts the text is never corrected.
+    const auto result = correct(U" " + widen(typo) + U" ", typos, &channel);
     if (result) ++(result->replacement == widen(meant) ? fixed : wrong);
   }
   return {percent(fixed, pairs.size()), percent(wrong, pairs.size())};
@@ -181,7 +182,7 @@ double unchanged(const std::vector<std::string>& list, const TypoList& typos,
                  const NoisyChannel& channel, std::string* examples) {
   std::size_t changed = 0;
   for (const auto& word : list)
-    if (const auto result = correct(widen(word) + U" ", typos, &channel)) {
+    if (const auto result = correct(U" " + widen(word) + U" ", typos, &channel)) {
       ++changed;
       if (examples != nullptr) *examples += " " + word + ">" + narrow(result->replacement);
     }

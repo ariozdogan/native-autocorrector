@@ -26,7 +26,6 @@ const wchar_t* name(int reason) {
     case R::Shortcut: return L"shortcut";
     case R::PasswordField: return L"password field";
     case R::Ime: return L"input method";
-    case R::Overflow: return L"overflow";
     case R::SessionLock: return L"locked or asleep";
     case R::Interrupted: return L"interrupted";
     case R::DeniedProcess: return L"denied program";

@@ -26,7 +26,6 @@ const char* name(textlib::ResetReason reason) {
     case R::Shortcut: return "shortcut";
     case R::PasswordField: return "password field (paused)";
     case R::Ime: return "input method";
-    case R::Overflow: return "overflow";
     case R::SessionLock: return "locked or asleep";
     case R::Interrupted: return "interrupted";
     case R::DeniedProcess: return "denied program (paused)";

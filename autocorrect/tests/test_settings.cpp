@@ -146,7 +146,7 @@ TEST_CASE("settings: the shipped word lists", "[settings][words]") {
 
   TypoList typos;
   REQUIRE(typos.load(builtin_typos()));
-  REQUIRE(correct(U"becuase ", typos, &channel));
+  REQUIRE(correct(U" becuase ", typos, &channel));
 }
 
 TEST_CASE("settings: programs left alone", "[settings]") {
