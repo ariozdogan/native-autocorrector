@@ -17,7 +17,7 @@ using textlib::ResetReason;
 constexpr WindowId kEditor = 10, kOther = 20, kTerminal = 30;
 
 struct FakePlatform : ForegroundProcess, FocusProbe, KeyTranslator, SystemState,
-                      HookControl {
+                      HookControl, FieldProbe {
   std::map<WindowId, std::u32string> names{
       {kEditor, U"notepad.exe"}, {kOther, U"wordpad.exe"}, {kTerminal, U"cmd.exe"}};
   WindowId current = kEditor;
@@ -54,6 +54,12 @@ struct FakePlatform : ForegroundProcess, FocusProbe, KeyTranslator, SystemState,
   ModifierState modifiers() override { return held; }
   bool session_locked() override { return locked_now; }
   std::uint32_t last_input_ms() override { return input_ms; }
+  FieldKind field = FieldKind::Other;
+  int field_questions = 0;
+  FieldKind focused_field() override {
+    ++field_questions;
+    return field;
+  }
   std::uint32_t last_hook_event_ms() override { return hook_ms; }
   void reinstall() override {
     ++reinstall_calls;
@@ -81,7 +87,8 @@ struct Rig {
   Notifications out;
 
   explicit Rig(EventProcessor::Config config = {})
-      : processor(config, with_cmd(list), platform, platform, platform, platform) {
+      : processor(config, with_cmd(list), platform, platform, platform, platform,
+                  platform) {
     processor.initialize(out);
     out.clear();
   }

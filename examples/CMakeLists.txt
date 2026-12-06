@@ -30,3 +30,10 @@ target_compile_definitions(textlib_send_check PRIVATE
   UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(textlib_send_check PRIVATE user32)
 textlib_set_options(textlib_send_check)
+
+add_executable(textlib_field_check
+  "${PROJECT_SOURCE_DIR}/src/win32/tools/field_check.cpp")
+target_compile_definitions(textlib_field_check PRIVATE
+  UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(textlib_field_check PRIVATE user32 ole32 oleaut32 uuid)
+textlib_set_options(textlib_field_check)

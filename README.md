@@ -19,7 +19,7 @@ at that moment can still disturb it, which is reported.
 - Replace a span via backspaces + `SendInput`, then retype what followed
 - Clear the buffer when it can't be trusted (mouse click, focus change, navigation, shortcuts)
 
-Out of scope: spellchecking, ML, UI Automation, TSF.
+Out of scope: spellchecking, ML, TSF, and UI Automation beyond the password check.
 
 ## Build and test
 
@@ -47,6 +47,11 @@ data under their own terms; see [NOTICE.txt](autocorrect/data/words/NOTICE.txt).
 ## Privacy
 
 Typed text is kept in memory only, never logged or saved. See `CLAUDE.md` for details.
+
+Password fields are skipped: classic ones by their window, others (such as in browsers) by
+asking Windows UI Automation about the focused field. If there is no answer, nothing is
+captured. Fields that do not declare themselves as passwords, including passwords shown
+as plain text, are not detected.
 
 ## Layout
 

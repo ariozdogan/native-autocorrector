@@ -49,6 +49,7 @@ enum class ResetReason {
   InjectedInput,  // another program injected input
   EventsLost,     // the event queue filled up, or the hooks were reinstalled
   UnsupportedInput,  // a key that did not produce plain English text
+  UnverifiedField,   // could not find out whether the field is a password field
 };
 
 // Receives events on the library's worker thread. Implementations must not
@@ -83,7 +84,13 @@ class Session {
     // Code points kept before the caret. When full, the oldest half is dropped,
     // so the buffer may begin part way through a word, as it may after a reset.
     std::size_t max_buffer = 256;
-    bool skip_password_fields = true; // clear and pause until focus changes
+    // Never capture in password fields. Classic password boxes are recognised by
+    // their window. For others, UI Automation is asked before every captured key
+    // and every edit, which can take up to 150 ms; without an answer nothing is
+    // captured (UnverifiedField) and nothing is typed. start() fails with
+    // NotSupported if UI Automation is unavailable. Windows of the calling
+    // process are only checked the first way.
+    bool skip_password_fields = true;
     std::size_t max_edit_backspaces = 64;  // longest edit apply_edit will type
     // Empty: use the built-in copy of config/denylist.ini. If set but unreadable
     // or invalid, start() fails.

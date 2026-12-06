@@ -26,9 +26,9 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 
 - Three layers: public API (`include/textlib`), pure core (`src/core`, no Win32),
   Win32 backend (`src/win32`, the only place `windows.h` is allowed).
-- Core talks to Win32 only through small interfaces (Injector, KeyTranslator, Clock) so
-  tests use fakes. Future backends (UIA/TSF) implement the same interfaces; don't build
-  them in v1.
+- Core talks to Win32 only through small interfaces (Injector, KeyTranslator, FieldProbe)
+  so tests use fakes. UI Automation is used only to ask about password fields; don't build
+  UIA or TSF backends for reading or editing text.
 - Static library, C++20 (no `std::expected`; use `textlib::Status`), no exceptions across
   the public boundary.
 
@@ -84,8 +84,14 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
   worker iteration (drain the queue, then the watchdog). Neither owns a thread.
 - Focus is the pair (window, focused control) and is rechecked on every key press.
 - Listener calls are collected as `core::Notification`s, to be delivered without locks.
-  While paused, text and routine resets are silent; the start of a denylist, password or
-  manual pause and a session lock are reported. Keys are never translated while paused.
+  While paused, text and routine resets are silent; the start of a denylist, password,
+  unverified-field or manual pause and a session lock are reported. Keys are never
+  translated while paused.
+- With `skip_password_fields`, `FieldProbe` is asked before every Text and Backspace key
+  that nothing else pauses, and by the editor before it holds keys. Password and Unknown
+  clear the buffer and pause until it answers Other or focus changes: fail closed.
+- The editor sends nothing if `hold_budget_ms` (150) has passed since holding began,
+  since probing keys that got in first can outlast the hold.
 - Watchdog reinstalls back off from 2 s, doubling to 60 s, until the hooks deliver again.
 - `Session` (`src/win32/session.cpp`) runs one worker thread. Listener calls happen only
   there, with no state lock held.
@@ -98,11 +104,18 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 - `HookThread` is the queue's only producer: both hooks, focus events and lock and
   sleep messages arrive on it. Its window is hidden but top-level (message-only windows
   miss power broadcasts). Sleep counts as a lock (`core::LockState`).
+- `UiaFieldProbe` is the one deliberate exception to leaving other programs alone: it asks
+  UI Automation for the focused element's IsPassword and nothing else (never a name or
+  value), on its own MTA thread that owns no window, waiting at most 150 ms. It answers
+  Other for this process's own windows, to avoid waiting on the caller's own thread.
 - `Win32System` never sends messages to other programs' windows. Every classic console
   window is reported as `conhost.exe`; a Store app whose real process cannot be found is
   unknown, so denied. Class and password rules live in `core/window_rules`.
 - `examples/monitor` shows only counts, states and reset reasons, and stops after five
   minutes. Keep it that way.
+- `field_check` installs no hooks; it shows what UI Automation says about the focused
+  control (program, control kind, password or not, time taken) and must never ask for a
+  control's name or value.
 - Tests never install hooks. Real capture is checked by hand with the monitor.
 - `examples` also builds test windows from `src/win32/tools`: a password box; a typing
   check that compares the buffer with its own box and shows only match or differs and
@@ -142,7 +155,8 @@ MSVC is the primary toolchain; keep MinGW compiling where practical.
 ## Buffer reset triggers
 
 Mouse click, focus change, navigation keys, shortcuts (any Ctrl, Alt or Win combo),
-unsupported (non-English) input, IME composition, password field, session lock.
+unsupported (non-English) input, IME composition, password field (or one that cannot be
+checked), session lock.
 A full buffer is not a reset: it drops its oldest half, keeps the new text and bumps the
 version, so edits planned earlier are stale. Never clear it for being full.
 
@@ -191,7 +205,9 @@ version, so edits planned earlier are stale. Never clear it for being full.
 
 ## Known limitations (document, don't hide)
 
-UIPI (no input to/from elevated windows), no password detection in browsers/UWP without UIA,
+UIPI (no input to/from elevated windows), password fields that do not declare themselves
+(custom widgets, revealed passwords), a program still reporting the previous field for a
+moment after focus moves,
 IME composition invisible, grapheme-vs-codepoint backspace differences, paste/voice/emoji
 panel change text without key events.
 

@@ -80,6 +80,9 @@ copy as the program's argument.
 
 ## Limits
 
+- Password fields are skipped where the program declares them (checked in Chrome and
+  Firefox). Custom fields and passwords shown as plain text are not detected; pause the
+  app before typing those.
 - The first word after Enter, a click, an arrow key or a window switch is not corrected,
   because it may be the end of a word whose beginning was not seen.
 - Other editors with their own autocorrect may clash in the same way; none has been

@@ -143,3 +143,9 @@ TEST_CASE("store: a program's own extra defaults", "[store]") {
     REQUIRE_FALSE(list.contains(U"cmd.exe"));
   }
 }
+
+TEST_CASE("store: the Windows sign-in prompt is denied", "[store]") {
+  ProcessDenylist list;
+  REQUIRE(load_denylist(list, {}, {}).ok());
+  REQUIRE(list.contains(U"CredentialUIBroker.exe"));
+}

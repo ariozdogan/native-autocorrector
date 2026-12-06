@@ -53,12 +53,13 @@ add_library(textlib STATIC
   src/win32/injector.cpp
   src/win32/key_translator.cpp
   src/win32/session.cpp
+  src/win32/uia_probe.cpp
   src/win32/win32_system.cpp)
 target_include_directories(textlib PRIVATE "${generated_dir}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # Win32 settings stay private to the library; consumers never see windows.h.
 target_compile_definitions(textlib PRIVATE
   UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
-target_link_libraries(textlib PRIVATE user32 wtsapi32)
+target_link_libraries(textlib PRIVATE user32 wtsapi32 ole32 oleaut32 uuid)
 add_library(textlib::textlib ALIAS textlib)
 target_include_directories(textlib PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)

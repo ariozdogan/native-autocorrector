@@ -9,13 +9,15 @@
 #include <textlib/textlib.hpp>
 
 #include "edit_planner.hpp"
+#include "interfaces.hpp"
 #include "text_buffer.hpp"
 
 namespace textlib::core {
 
 // All keystroke input goes through here. Capture is paused while any of these
 // holds: the focused process is denied (listed, unknown or not yet reported), a
-// password field has focus, or the user paused manually.
+// password field has focus or the field cannot be checked, or the user paused
+// manually.
 class CaptureGate {
  public:
   // Both must outlive the gate.
@@ -31,6 +33,12 @@ class CaptureGate {
 
   bool denied() const;  // by the denylist only
   bool paused() const;  // for any reason
+  bool paused_apart_from_field() const;  // so there is no need to ask about it
+
+  // What the field probe said. Password and Unknown clear the buffer and pause
+  // until it says Other or focus changes. Returns the reset to report when the
+  // answer turns into one of those.
+  std::optional<ResetReason> field_checked(FieldKind kind);
 
   // Clears the buffer and pauses until focus_changed().
   void password_field_focused();
@@ -55,6 +63,7 @@ class CaptureGate {
   std::optional<std::u32string> process_;
   std::optional<bool> denied_;  // nullopt until the first focus_changed()
   bool password_pause_ = false;
+  FieldKind field_ = FieldKind::Other;
   bool manual_pause_ = false;
 };
 

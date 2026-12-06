@@ -61,7 +61,7 @@ class EventProcessor {
   // The references must outlive the processor.
   EventProcessor(Config config, const ProcessDenylist& denylist,
                  ForegroundProcess& processes, FocusProbe& focus,
-                 KeyTranslator& translator, SystemState& system);
+                 KeyTranslator& translator, SystemState& system, FieldProbe& fields);
 
   // Reads modifiers, lock state and focus. Call once before the first event.
   void initialize(Notifications& out);
@@ -70,6 +70,9 @@ class EventProcessor {
   void events_lost(Notifications& out);
   // Rechecks the foreground window now, without waiting for an event.
   void refresh_focus(Notifications& out);
+  // Asks about the focused field, unless capture is paused anyway or password
+  // fields are not skipped. Done for every captured key, and before an edit.
+  void check_field(Notifications& out);
 
   void pause(Notifications& out);
   void resume();
@@ -98,6 +101,7 @@ class EventProcessor {
   FocusProbe& focus_probe_;
   KeyTranslator& translator_;
   SystemState& system_;
+  FieldProbe& fields_;
   TextBuffer buffer_;
   CaptureGate gate_;
   ModifierTracker modifiers_;

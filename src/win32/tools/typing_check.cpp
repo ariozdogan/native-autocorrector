@@ -32,6 +32,7 @@ const wchar_t* name(int reason) {
     case R::InjectedInput: return L"input from another program";
     case R::EventsLost: return L"events lost";
     case R::UnsupportedInput: return L"unsupported input";
+    case R::UnverifiedField: return L"field not checkable (paused)";
   }
   return L"unknown";
 }

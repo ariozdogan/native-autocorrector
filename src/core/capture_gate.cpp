@@ -10,6 +10,7 @@ CaptureGate::CaptureGate(TextBuffer& buffer, const ProcessDenylist& denylist)
 std::optional<ResetReason> CaptureGate::focus_changed(
     std::optional<std::u32string> process) {
   password_pause_ = false;  // lasts until focus moves
+  field_ = FieldKind::Other;  // to be asked about again
   process_ = std::move(process);
   const bool now = is_denied_process();
   if (now && denied_ == true) return std::nullopt;  // already empty
@@ -30,7 +31,22 @@ std::optional<ResetReason> CaptureGate::denylist_changed() {
 
 bool CaptureGate::denied() const { return denied_.value_or(true); }
 
-bool CaptureGate::paused() const { return denied() || password_pause_ || manual_pause_; }
+bool CaptureGate::paused() const {
+  return paused_apart_from_field() || field_ != FieldKind::Other;
+}
+
+bool CaptureGate::paused_apart_from_field() const {
+  return denied() || password_pause_ || manual_pause_;
+}
+
+std::optional<ResetReason> CaptureGate::field_checked(FieldKind kind) {
+  if (kind == field_) return std::nullopt;
+  field_ = kind;
+  if (kind == FieldKind::Other) return std::nullopt;  // the buffer is still empty
+  buffer_.clear();
+  return kind == FieldKind::Password ? ResetReason::PasswordField
+                                     : ResetReason::UnverifiedField;
+}
 
 void CaptureGate::password_field_focused() {
   password_pause_ = true;

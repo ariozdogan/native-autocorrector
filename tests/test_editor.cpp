@@ -374,3 +374,51 @@ TEST_CASE("editor: a late marker is ignored by the engine", "[editor]") {
   REQUIRE(r.out.empty());
   REQUIRE(r.buffer_is(U"teh "));
 }
+
+TEST_CASE("editor: the field is checked before an edit", "[editor][field]") {
+  EditRig r;
+  r.platform.field_questions = 0;
+
+  SECTION("once, before the keys are held") {
+    int when = -1;
+    r.injector.holding = [&] { when = r.platform.field_questions; };
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Ok);
+    REQUIRE(when == 1);
+    REQUIRE(r.platform.field_questions == 1);
+  }
+  SECTION("a password field gets nothing") {
+    r.platform.field = FieldKind::Password;
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Paused);
+    REQUIRE(r.reported(ResetReason::PasswordField));
+    REQUIRE(r.injector.held.empty());
+    REQUIRE(r.injector.batches.empty());
+  }
+  SECTION("nor does one that cannot be checked") {
+    r.platform.field = FieldKind::Unknown;
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Paused);
+    REQUIRE(r.reported(ResetReason::UnverifiedField));
+    REQUIRE(r.injector.batches.empty());
+  }
+  SECTION("a key that got in first and finds a password field stops it") {
+    r.injector.holding = [&] { r.platform.field = FieldKind::Password; };
+    r.injector.early = {key(vk::A)};
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Paused);
+    REQUIRE(r.injector.batches.empty());
+    REQUIRE(r.injector.released == r.injector.held);
+  }
+}
+
+TEST_CASE("editor: too slow once the keys are held", "[editor][hold]") {
+  EditRig r;
+  SECTION("abandoned, with nothing sent") {
+    r.injector.holding = [&] { r.injector.clock += 150; };
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Interrupted);
+    REQUIRE(r.injector.batches.empty());
+    REQUIRE(r.reported(ResetReason::Interrupted));
+    REQUIRE(r.injector.released == r.injector.held);
+  }
+  SECTION("a little quicker is fine") {
+    r.injector.holding = [&] { r.injector.clock += 149; };
+    REQUIRE(r.apply(r.fix()) == ErrorCode::Ok);
+  }
+}

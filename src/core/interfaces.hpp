@@ -29,6 +29,20 @@ class FocusProbe {
   virtual bool is_password(WindowId control) = 0;
 };
 
+enum class FieldKind {
+  Password,
+  Other,
+  Unknown,  // no answer: treated as carefully as a password
+};
+
+// Asks the program with focus about the field being typed in. May take a while,
+// but must give up and say Unknown rather than block for long.
+class FieldProbe {
+ public:
+  virtual ~FieldProbe() = default;
+  virtual FieldKind focused_field() = 0;
+};
+
 // What a key produced. Holds typed text.
 struct Translation {
   enum class Kind {

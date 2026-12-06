@@ -14,6 +14,7 @@
 #include "hook_thread.hpp"
 #include "injector.hpp"
 #include "key_translator.hpp"
+#include "uia_probe.hpp"
 #include "win32_system.hpp"
 
 namespace textlib {
@@ -32,7 +33,7 @@ struct Running {
         system(hooks),
         translator(system),
         processor({options.max_buffer, options.skip_password_fields}, denylist, system,
-                  system, translator, system),
+                  system, translator, system, fields),
         engine(processor, queue, system, hooks),
         injector(hooks, edit_done),
         editor({options.max_edit_backspaces}, engine, processor, queue, system, injector) {}
@@ -49,6 +50,7 @@ struct Running {
   win32::HookThread hooks;
   win32::Win32System system;
   win32::Win32Translator translator;
+  win32::UiaFieldProbe fields;
   core::EventProcessor processor;
   core::Engine engine;
   win32::Win32Injector injector;
@@ -94,6 +96,9 @@ struct Session::Impl {
         denylist = std::move(loaded);
       }
       auto next = std::make_unique<Running>(options, denylist, wake, edit_done);
+      // Without it password fields could not be told apart, so nothing starts.
+      if (options.skip_password_fields && !next->fields.start())
+        return {ErrorCode::NotSupported};
       if (const Status status = next->hooks.start(); !status.ok()) return status;
       {
         const std::lock_guard lock(state);

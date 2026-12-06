@@ -29,6 +29,9 @@ class Editor {
   struct Config {
     std::size_t max_backspaces = 64;
     std::uint32_t timeout_ms = 500;
+    // The keys are held only briefly. If preparing the edit takes this long once
+    // they are, it is abandoned.
+    std::uint32_t hold_budget_ms = 150;
   };
 
   // The references must outlive the editor.

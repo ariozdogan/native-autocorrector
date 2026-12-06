@@ -20,6 +20,7 @@ add_executable(textlib_tests
   test_denylist_store.cpp
   test_engine.cpp
   test_event_processor.cpp
+  test_field_check.cpp
   test_input_queue.cpp
   test_keys.cpp
   test_lock_state.cpp

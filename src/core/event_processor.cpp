@@ -36,12 +36,14 @@ void Notification::wipe() noexcept {
 
 EventProcessor::EventProcessor(Config config, const ProcessDenylist& denylist,
                                ForegroundProcess& processes, FocusProbe& focus,
-                               KeyTranslator& translator, SystemState& system)
+                               KeyTranslator& translator, SystemState& system,
+                               FieldProbe& fields)
     : config_(config),
       processes_(processes),
       focus_probe_(focus),
       translator_(translator),
       system_(system),
+      fields_(fields),
       buffer_(config.max_buffer),
       gate_(buffer_, denylist) {}
 
@@ -98,6 +100,8 @@ void EventProcessor::handle_key(const InputEvent& event, Notifications& out) {
       if (!paused()) report_reset(action.reason, out);
       return;
     case KeyAction::Backspace:
+      // Asked on every key, since focus can move within one window unseen.
+      check_field(out);
       if (paused()) return;
       if (finish_dead_key(out)) return;
       ++stats_.backspaces;
@@ -105,6 +109,7 @@ void EventProcessor::handle_key(const InputEvent& event, Notifications& out) {
       report_text({}, out);
       return;
     case KeyAction::Text: {
+      check_field(out);
       if (paused()) return;  // never translate keys while paused
       ++stats_.text_keys;
       // Not translated: what the dead key combines with this is unknown.
@@ -147,6 +152,12 @@ void EventProcessor::events_lost(Notifications& out) {
 
 void EventProcessor::refresh_focus(Notifications& out) {
   if (!locked_) check_focus(focus_probe_.foreground(), out);
+}
+
+void EventProcessor::check_field(Notifications& out) {
+  if (!config_.skip_password_fields || locked_ || gate_.paused_apart_from_field()) return;
+  if (const auto reason = gate_.field_checked(fields_.focused_field()))
+    report_reset(*reason, out);
 }
 
 void EventProcessor::pause(Notifications& out) {

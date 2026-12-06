@@ -36,6 +36,8 @@ Status Editor::apply(const Edit& edit, Notifications& out) {
   // Bring the buffer up to date with what has been typed and where focus is.
   engine_.drain(out);
   processor_.refresh_focus(out);
+  // Before holding, because the answer can take longer than keys are held for.
+  processor_.check_field(out);
 
   PlanResult planned;
   if (const Status status = check(edit, planned); !status.ok()) return status;
@@ -48,12 +50,19 @@ Status Editor::apply(const Edit& edit, Notifications& out) {
     std::uint8_t id;
     ~Hold() { injector.release_hold(id); }
   } const hold{injector_, id};
+  const std::uint32_t holding_since = injector_.now_ms();
   injector_.begin_hold(id);
   if (const Status status = wait_until_holding(id, out); !status.ok()) return status;
 
   // Keys that got in first are now in the buffer: plan again to include them.
   processor_.refresh_focus(out);
   if (const Status status = check(edit, planned); !status.ok()) return status;
+  // Keys processed just now were each asked about. If that was slow, holding may
+  // be about to end by itself.
+  if (injector_.now_ms() - holding_since >= config_.hold_budget_ms) {
+    abandon(out);
+    return {ErrorCode::Interrupted};
+  }
 
   const KeySequence keys = build_keys(planned.plan);
   if (!injector_.send(keys.strokes, id)) {
